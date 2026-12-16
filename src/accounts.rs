@@ -32,7 +32,7 @@ fn check_retired_id(db:&Connection,id:&str)->Result<()>{
 pub fn valid_id(s:&str)->bool{(2..=32).contains(&s.len())&&s.bytes().all(|b|b.is_ascii_alphanumeric()||b"._-".contains(&b))}
 fn role(s:&str)->bool{matches!(s,"admin"|"keeper"|"viewer")}
 fn pw_ok(s:&Value)->bool{s.as_str().is_some_and(|p|p.chars().count()>=8&&p.len()<=72)}
-fn strong_password(p:&str)->bool{
+pub(crate) fn strong_password(p:&str)->bool{
     p.chars().count()>=8&&p.len()<=72
         &&p.chars().any(char::is_uppercase)
         &&p.bytes().any(|b|b.is_ascii_digit())

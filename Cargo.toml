@@ -1,6 +1,6 @@
 [package]
 name = "lx02-server"
-version = "3.7.1"
+version = "3.7.2"
 edition = "2021"
 publish = false
 
@@ -8,7 +8,7 @@ publish = false
 jpeg-decoder = { version = "=0.3.2", default-features = false }
 jpeg-encoder = "=0.7.1"
 axum = "0.8"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
 rusqlite = { version = "0.32", features = ["bundled", "backup", "functions"] }
 calamine = { version = "0.26", features = ["dates"] }
 rust_xlsxwriter = "0.79"

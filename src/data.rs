@@ -67,6 +67,7 @@ pub fn init(path:&Path)->Result<()>{
         }}
         exec(&tx,"INSERT INTO database_meta(key,value) VALUES('archive_v1',?)",&[json!(at)])?;
     }
+    crate::recovery::initialize(&tx)?;
     let mut password=None;
     if count(&tx,"SELECT COUNT(*) n FROM users",&[])?==0{
         let pw=hex::encode(rand::random::<[u8;12]>());let h=bcrypt::hash(&pw,10).map_err(Error::internal)?;

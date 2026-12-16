@@ -19,6 +19,8 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        if (args.Length==2 && args[0]=="--approve-warehouse")
+            return RecoveryApproval.Confirm(args[1]);
         using var mutex = new Mutex(true, @"Local\BNTWorks.Inventory.34" + (test ? ".Test" : ""), out bool first);
         using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\BNTWorks.Inventory.Open" + (test ? ".Test" : ""));
         if (!first)
@@ -271,7 +273,7 @@ internal sealed partial class InventoryWindow : Form
         test = smoke;
         Result = test ? 1 : 0;
         config = Path.Combine(home, "connection.txt");
-        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.1";
+        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.2";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize = new Size(740, 540);
         Size = new Size(1280, 840);
@@ -283,7 +285,8 @@ internal sealed partial class InventoryWindow : Form
         updates.Alignment = backups.Alignment = ToolStripItemAlignment.Right;
         updates.Click += async (_, _) => await CheckUpdate(updates);
         backups.Click += (_, _) => ManageBackups();
-        bar.Items.AddRange(new ToolStripItem[] { status, settings, reload, updates, backups });
+        recovery.Click += (_, _) => ManageRecovery();
+        bar.Items.AddRange(new ToolStripItem[] { status, settings, reload, updates, backups, recovery });
         Controls.Add(view);
         Controls.Add(bar);
         settings.Enabled = reload.Enabled = false;
@@ -298,7 +301,7 @@ internal sealed partial class InventoryWindow : Form
         };
         reload.Click += (_, _) => view.Reload();
         Shown += async (_, _) => await InitializeAsync();
-        FormClosing += (_, e) => { if (movingData) e.Cancel = true; };
+        FormClosing += (_, e) => { if (movingData || recovering) e.Cancel = true; };
         FormClosed += (_, _) => { checkInbox.Dispose(); preview?.Dispose(); StopTray(); view.Dispose(); server.Dispose(); serverOwner?.Dispose(); };
     }
 
@@ -306,7 +309,7 @@ internal sealed partial class InventoryWindow : Form
     {
         using var box = new Form
         {
-            Text = "Kết nối kho vật tư · V3.7.1", Font = new Font("Segoe UI", 10),
+            Text = "Kết nối kho vật tư · V3.7.2", Font = new Font("Segoe UI", 10),
             ClientSize = new Size(568, 534), AutoScroll = true, StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
         };
@@ -458,7 +461,7 @@ internal sealed partial class InventoryWindow : Form
                     throw new IOException("Missing automatic backups");
             }
             var core = view.CoreWebView2;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.1';");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.2';");
             if (local) await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryPhotoPicker=true;window.inventoryDataPicker=true;");
             if (!local)
             {
@@ -467,7 +470,7 @@ internal sealed partial class InventoryWindow : Form
                 try
                 {
                     using var info = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync(new Uri(url, "/health")));
-                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.1")
+                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.2")
                         Text += " · Máy chủ khác phiên bản, hãy cập nhật";
                 }
                 catch (Exception) { Text += " · Chưa xác định được phiên bản máy chủ"; }
@@ -506,11 +509,9 @@ internal sealed partial class InventoryWindow : Form
                             for (int n=0; n<100 && preview?.Visible != true; n++) await Task.Delay(50);
                             if (preview?.Visible != true || preview.Count != 2) throw new IOException("Background request notification was not dispatched");
                         }
-                        if (host)
-                        {
-                            await server.StopForMoveAsync();
-                            await TestDataMoveAsync();
-                        }
+                        await TestRecoveryRefusal();
+                        await server.StopForMoveAsync();
+                        await TestDataMoveAsync();
                         Result = 0; Close(); return;
                     }
                     await Task.Delay(100);
@@ -533,7 +534,7 @@ internal sealed partial class InventoryWindow : Form
                 };
             }
             core.Navigate(url.AbsoluteUri);
-            if (local) { backupOrigin = url; backups.Visible = true; }
+            if (local) { backupOrigin = url; backups.Visible = recovery.Visible = true; }
             if (host) StartTray(background);
             else if (local) StartBackupTimer();
         }

@@ -54,6 +54,7 @@
 <dialog id="forgot-dialog" aria-labelledby="forgot-title">
   <div class="dialog-header"><h2 id="forgot-title">Quên mật khẩu?</h2><button data-close="forgot-dialog" aria-label="Đóng">×</button></div>
   <p>Nhập ID để gửi yêu cầu đặt lại mật khẩu. Quản trị viên sẽ xác minh danh tính và đặt lại mật khẩu tạm cho bạn.</p>
+  <p class="muted">Nếu bạn là quản trị viên duy nhất, mở ứng dụng Desktop trên máy lưu kho và chọn <strong>Khôi phục admin</strong> trên thanh công cụ.</p>
   <form id="forgot-form"><label for="forgot-id">ID tài khoản</label><input id="forgot-id" required minlength="2" maxlength="32" autocapitalize="none" autocomplete="username">
   <button id="forgot-send" class="primary full">Gửi yêu cầu</button><p class="message" role="alert" id="forgot-msg"></p></form>
 </dialog>

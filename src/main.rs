@@ -1,6 +1,7 @@
 mod orders;
 mod photos;
 mod accounts;
+mod recovery;
 mod common;
 mod data;
 mod excel;
@@ -620,6 +621,14 @@ async fn main()->std::result::Result<(),Box<dyn std::error::Error>>{
     }
     let exe=std::env::current_exe()?;let default=exe.parent().unwrap_or(std::path::Path::new(".")).join("data.db");
     let db=std::env::var_os("DB_FILE").map(PathBuf::from).unwrap_or(default);
+    if args.get(1).map(String::as_str)==Some("--admin-maintenance"){
+        // Native local input only. No HTTP handler, password arguments or web logs.
+        match recovery::run(&db).await {
+            Ok(result) => println!("{result}"),
+            Err(e) => { println!("{}",e.1); std::process::exit(1); }
+        }
+        return Ok(())
+    }
     if args.get(1).map(String::as_str)==Some("--backup"){
         let dest=args.get(2).ok_or("Dùng --backup <file.db>")?;
         if !db.exists(){return Err("Không tìm thấy database nguồn".into())}

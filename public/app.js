@@ -740,7 +740,7 @@ async function loadSources(){
 }
 let folderCheck=0,storageCheck=0;
 function canMoveStorage(){
-  return me?.role==='admin'&&window.inventoryDataPicker===true&&!!window.chrome?.webview?.postMessage;
+  return me?.role==='admin'&&!me.scope&&window.inventoryDataPicker===true&&!!window.chrome?.webview?.postMessage;
 }
 async function refreshStorage(){
   const user=me,version=++storageCheck;
@@ -750,7 +750,7 @@ async function refreshStorage(){
   $('choose-data-folder').hidden=!local;
   $('choose-data-folder').disabled=true;
   $('db-location').textContent='Đang kiểm tra…';
-  $('data-help').textContent=local?'Chọn thư mục trống trên ổ đĩa máy chủ để dùng chung giữa các tài khoản Windows. Khi chuyển, ứng dụng sẽ tạm dừng máy chủ và tạo bản sao lưu.':'Chỉ chuyển dữ liệu trên ứng dụng Desktop của máy chính.';
+  $('data-help').textContent=local?'Chọn thư mục trống trên ổ cục bộ, ví dụ D:\\KhoVatTu. Ứng dụng tạm dừng máy chủ để sao lưu, kiểm tra và chuyển kho gồm cả thư mục SaoLuu. Kho cũ được giữ lại. ProgramData lưu đường dẫn chung cho các tài khoản Windows.':'Chỉ quản trị toàn kho trên ứng dụng Desktop máy chính được chuyển dữ liệu.';
   try{
     const info=await api('/api/storage');
     if(version!==storageCheck||me!==user)return;

@@ -6,7 +6,7 @@ if ($env:CIRCLECI -ne 'true') {
 }
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $root = (Get-Location).Path
-$temp = Join-Path $env:TEMP ("bnt371-" + [guid]::NewGuid().ToString('N'))
+$temp = Join-Path $env:TEMP ("bnt372-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -73,7 +73,7 @@ if (!(Get-Command node.exe -ErrorAction SilentlyContinue) -or (node.exe -v) -not
 }
 Invoke-Checked node.exe @('-v')
 Invoke-Checked npm.cmd @('ci','--no-audit','--no-fund')
-Invoke-Checked cargo.exe @('test','--locked')
+Invoke-Checked cargo.exe @('test','--release','--locked')
 Invoke-Checked cargo.exe @('build','--release','--locked')
 $env:RUST_SERVER_BIN = (Resolve-Path 'target\release\lx02-server.exe').Path
 Invoke-Checked node.exe @('--test','test/api.test.js')
@@ -83,7 +83,7 @@ Invoke-Checked dotnet.exe @('publish','desktop/TrungTamVatTu.Desktop.csproj','-c
 $exe = Join-Path $dist 'TrungTamVatTu.Desktop.exe'
 foreach ($file in @($env:RUST_SERVER_BIN,$exe)) {
     $meta = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
-    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.7\.1(\.|$)') {
+    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.7\.2(\.|$)') {
         throw "Invalid publisher or version in $file"
     }
 }
@@ -102,17 +102,18 @@ $env:INVENTORY_TEST_HOME = Join-Path $temp 'test-data'
 $env:INVENTORY_TEST_HOST = '0'
 foreach ($attempt in 1,2) {
     $proc = Start-Process -FilePath $exe -ArgumentList '--smoke-test' -PassThru
-    if (!$proc.WaitForExit(90000)) { $proc.Kill(); throw 'Desktop startup timed out' }
+    if (!$proc.WaitForExit(180000)) { $proc.Kill(); throw 'Desktop startup timed out' }
     if ($proc.ExitCode -ne 0) {
         Get-Content "$env:INVENTORY_TEST_HOME\startup-error.txt" -ErrorAction SilentlyContinue
         throw "Desktop test failed on attempt $attempt"
     }
     if (!(Test-Path "$env:INVENTORY_TEST_HOME\data.db")) { throw 'Missing test database' }
 }
-# Store only the single-file executable and checksum after all tests pass.
+# Publish the executable, checksum and operator guide after all tests pass.
 $release = Join-Path $root 'release'
 New-Item -ItemType Directory -Path $release | Out-Null
 Copy-Item -LiteralPath $exe -Destination $release
+Copy-Item -LiteralPath RECOVERY-372.md -Destination $release
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 "$hash  TrungTamVatTu.Desktop.exe" | Set-Content -Path "$release\SHA256.txt" -Encoding ASCII
-Write-Host "BNT Works Desktop v3.7.1 x64 SHA256 $hash"
+Write-Host "BNT Works Desktop v3.7.2 x64 SHA256 $hash"

@@ -158,7 +158,7 @@ internal sealed partial class InventoryWindow
 
     async Task RunBackup(bool manual)
     {
-        if (copying || stopping || movingData) return;
+        if (copying || stopping || movingData || recovering) return;
         copying = true;
         try
         {

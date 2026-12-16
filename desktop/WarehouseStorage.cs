@@ -110,6 +110,33 @@ internal static class WarehouseStorage
         return true;
     }
 
+    // Preserve manual snapshots and nested automatic rotations. Never follow links.
+    static void CopyBackups(string source, string target)
+    {
+        if (!HasEntry(source, true)) return;
+        if (Directory.Exists(target) || File.Exists(target))
+            throw new IOException("Thư mục đích đã thay đổi. Hãy chọn thư mục trống.");
+        Directory.CreateDirectory(target);
+        foreach (var entry in new DirectoryInfo(source).EnumerateFileSystemInfos())
+        {
+            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Thư mục sao lưu có liên kết. Kiểm tra trước khi chuyển.");
+            var dest=Path.Combine(target, entry.Name);
+            if (entry is DirectoryInfo) CopyBackups(entry.FullName,dest);
+            else CopyVerified(entry.FullName,dest);
+        }
+    }
+
+    public static bool ExistingWarehouse(string root)
+    {
+        string db = Path.Combine(root,"data.db");
+        try { if (!HasEntry(db)) return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        if (new FileInfo(db).Length == 0)
+            throw new IOException($"Tệp {db} trống. Kiểm tra dữ liệu trước khi mở.");
+        return true;
+    }
+
     // Called only after the embedded server exits. Never copy a live SQLite file.
     public static async Task MoveOffline(string source, string destination, string profile, string location, bool smoke = false)
     {
@@ -119,6 +146,8 @@ internal static class WarehouseStorage
         string? previous = Read(location);
         if (previous != null && !string.Equals(previous, source, StringComparison.OrdinalIgnoreCase))
             throw new IOException("Cấu hình đã thay đổi. Hãy mở lại ứng dụng.");
+        if (!ExistingWarehouse(source)) throw new IOException("Không tìm thấy kho nguồn.");
+        CopyBackups(Path.Combine(source,"SaoLuu"),Path.Combine(target,"SaoLuu"));
         string snapshot = await WarehouseHost.Backup(source, Path.Combine(target, "SaoLuu"), profile);
         string key = Path.Combine(source, "push-private.key");
         if (HasEntry(key)) CopyVerified(key, Path.Combine(target, "push-private.key"));
@@ -126,7 +155,7 @@ internal static class WarehouseStorage
         string original = Path.Combine(source, "AnhVatTu");
         if (HasEntry(photos) && !string.Equals(Path.TrimEndingDirectorySeparator(File.ReadAllText(photos).Trim()), original, StringComparison.OrdinalIgnoreCase))
             CopyVerified(photos, Path.Combine(target, "photo-folder.txt"));
-        else if (HasEntry(original, directory: true))
+        if (HasEntry(original, directory: true))
         {
             string images = Directory.CreateDirectory(Path.Combine(target, "AnhVatTu")).FullName;
             foreach (var file in new DirectoryInfo(original).EnumerateFiles())
@@ -174,7 +203,16 @@ internal sealed partial class InventoryWindow
             WarehouseStorage.CheckWrite(shared);
             return shared;
         }
-        if (File.Exists(Path.Combine(profileRoot, "data.db"))) return profileRoot;
+        string common = Path.GetDirectoryName(pointer)!;
+        bool oldProfile = WarehouseStorage.ExistingWarehouse(profileRoot);
+        if (WarehouseStorage.ExistingWarehouse(common))
+        {
+            if (oldProfile)
+                throw new IOException("Có hai kho cũ ở ProgramData và LocalAppData. Liên hệ IT để xác định kho đang dùng trước khi chuyển.");
+            WarehouseStorage.CheckWrite(common);
+            return common;
+        }
+        if (oldProfile) return profileRoot;
         if (MessageBox.Show(this, "Chưa thiết lập kho chung trên máy này. Nếu đã có dữ liệu V3.6, hãy mở ứng dụng bằng tài khoản Windows giữ kho cũ rồi chuyển dữ liệu trong mục Nhập dữ liệu. Tạo kho mới trên ổ đĩa cục bộ?",
                 "Thiết lập kho", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return null;
         string? selected = PickDisk(this, "Chọn thư mục trống dành cho kho chung trên ổ đĩa cục bộ");
@@ -205,10 +243,13 @@ internal sealed partial class InventoryWindow
         File.WriteAllText(Path.Combine(photos, image), "test photo");
         File.WriteAllText(Path.Combine(photos, "notes.txt"), "skip");
         File.WriteAllText(Path.Combine(source, "push-private.key"), "test key");
+        string oldBackups = Directory.CreateDirectory(Path.Combine(source,"SaoLuu","Auto-TEST")).FullName;
+        File.WriteAllText(Path.Combine(oldBackups,"Ngay-1.db"), "snapshot");
         await WarehouseStorage.MoveOffline(source, disk, profileRoot, pointer, true);
         if (WarehouseStorage.Read(pointer) != disk || !File.Exists(Path.Combine(source, "data.db")))
             throw new IOException("Shared data folder not selected");
-        if (File.ReadAllText(Path.Combine(disk, "AnhVatTu", image)) != "test photo" ||
+        if (File.ReadAllText(Path.Combine(disk,"SaoLuu","Auto-TEST","Ngay-1.db"))!="snapshot" ||
+            File.ReadAllText(Path.Combine(disk, "AnhVatTu", image)) != "test photo" ||
             File.Exists(Path.Combine(disk, "AnhVatTu", "notes.txt")) ||
             File.ReadAllText(Path.Combine(disk, "push-private.key")) != "test key")
             throw new IOException("Warehouse attachments were not preserved correctly");
@@ -234,7 +275,7 @@ internal sealed partial class InventoryWindow
         await WarehouseStorage.MoveOffline(disk, next, second, pointer, true);
         if (WarehouseStorage.Read(pointer) != next ||
             File.ReadAllText(Path.Combine(next, "photo-folder.txt")) != custom ||
-            Directory.Exists(Path.Combine(next, "AnhVatTu")))
+            !File.Exists(Path.Combine(next, "AnhVatTu",image)))
             throw new IOException("Custom photo location was not preserved");
         File.Move(Path.Combine(next, "data.db"), Path.Combine(next, "unavailable.db"));
         try { _ = WarehouseStorage.Read(pointer); }
@@ -246,8 +287,8 @@ internal sealed partial class InventoryWindow
     {
         try
         {
-            if (copying) throw new IOException("Đang sao lưu. Hãy đợi sao lưu hoàn tất rồi thử lại.");
-            string current = await AdminSession(core, serverUrl);
+            if (copying || recovering) throw new IOException("Đang sao lưu. Hãy đợi sao lưu hoàn tất rồi thử lại.");
+            string current = await AdminSession(core, serverUrl, true);
             string? target = PickDisk(this, "Chọn thư mục trống trên ổ đĩa máy chủ, ví dụ D:\\KhoVatTu");
             if (target == null) return;
             WarehouseStorage.CheckSeparateFolder(home, target);
@@ -255,10 +296,11 @@ internal sealed partial class InventoryWindow
             Directory.CreateDirectory(Path.GetDirectoryName(pointer)!);
             WarehouseStorage.CheckWrite(Path.GetDirectoryName(pointer)!);
             if (MessageBox.Show(this,
-                $"Chuyển kho từ {home} sang {target}?\n\nMáy trạm sẽ tạm ngắt kết nối. Ứng dụng sẽ dừng máy chủ, sao lưu và kiểm tra bản sao trước khi đổi đường dẫn cho mọi tài khoản Windows. Kho cũ vẫn được giữ.\n\nĐảm bảo hai tài khoản Windows có quyền sửa thư mục đích và chỉ người được phép mới đọc được dữ liệu.",
+                $"Chuyển kho từ {home} sang {target}?\n\nMáy trạm sẽ tạm ngắt kết nối. Ứng dụng sẽ dừng máy chủ, sao lưu và kiểm tra bản sao trước khi đổi đường dẫn cho mọi tài khoản Windows. Giữ kho cũ và sao chép cả lịch sử SaoLuu. Thư mục ảnh hoặc sao lưu riêng bên ngoài vẫn ở đường dẫn cũ.\n\nĐảm bảo hai tài khoản Windows có quyền sửa thư mục đích và chỉ người được phép mới đọc được dữ liệu.",
                 "Chuyển dữ liệu kho", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            if (current != await AdminSession(core, serverUrl)) throw new UnauthorizedAccessException();
-            if (copying) throw new IOException("Đang sao lưu. Hãy thử lại sau.");
+            if (current != await AdminSession(core, serverUrl,true)) throw new UnauthorizedAccessException();
+            if (copying || recovering) throw new IOException("Đang sao lưu. Hãy thử lại sau.");
+            recovery.Enabled=false;
             movingData = true;
             timer.Stop();
             checkInbox.Stop();

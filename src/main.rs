@@ -169,7 +169,7 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
     let guard=|roles:&[&str]|if roles.contains(&role.as_str()){Ok(())}else{Err(Error::new(403,"Tài khoản không đủ quyền"))};
     match path{
         "/api/me"=>{let mut user=u; user["server_version"]=json!(env!("CARGO_PKG_VERSION")); user["material_requests"]=json!(true);user["password_requests"]=json!(true); reply(user)},
-        "/api/requests/slip"=>reply(orders::slip(db,&u,q(qv,"id").parse().unwrap_or(0))?),
+        "/api/requests/slip"=>reply(orders::slip(db,&u,q(qv,"id"))?),
         "/api/online"=>{guard(&["admin"])?;require_global(&u)?;reply(orders::online(db)?)},
         "/api/search-history"=>reply(json!(rows(db,"SELECT id,filters,searched,pinned,uses FROM stock_searches WHERE owner=? ORDER BY pinned DESC,searched DESC,id DESC LIMIT 120",&[u["id"].clone()])?)),
         "/api/push/config"=>{
@@ -317,7 +317,9 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
     if !before["deleted_by"].is_null(){
         return Err(Error::new(409,"Yêu cầu không còn khả dụng. Hãy tải lại."))
     }
-    if keeper && verified && action!=Some("delete") && in_scope(&text(&before,"bin"),&scope){
+    // A 3.7.3 transfer could be verified while still awaiting approval.
+    let finish_pending = !confirmed && action==Some("confirm");
+    if keeper && verified && !finish_pending && action!=Some("delete") && in_scope(&text(&before,"bin"),&scope){
         return Err(Error::new(409,"Kho đã xác nhận transfer. Chỉ có thể xóa kèm lý do."))
     }
     let mut reason="";
@@ -401,6 +403,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
             let row=one(tx,"SELECT bin FROM material_requests WHERE id=?",&[json!(id)])?;
             if row.is_null() || !in_scope(&text(&row,"bin"),&scope){return Err(Error::new(404,"Không tìm thấy yêu cầu."))}
             check_revision()?;
+            if action=="verify_transfer" && !confirmed{return Err(Error::new(409,"Hãy xác nhận yêu cầu trước khi xác nhận transfer."))}
             if action=="cancel" && n(&before,"transferred")==1{return Err(Error::new(409,"Chủ phiếu cần hoàn tác transfer trước khi hủy."))}
             let sql=match action{
                 "confirm"=>"UPDATE material_requests SET confirmed_by=?,confirmed_at=? WHERE id=? AND cancelled_by IS NULL",

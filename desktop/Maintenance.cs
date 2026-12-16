@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 
 namespace InventoryDesktop;
 
@@ -90,38 +89,16 @@ internal sealed partial class InventoryWindow
         catch (Exception ex) { MessageBox.Show(this,ex.Message,"Quản lý sao lưu"); }
     }
 
-    async Task CheckUpdate(ToolStripButton button)
+    void CheckUpdate()
     {
-        const string releases="https://github.com/bnt1993/LX02-Inventory/releases";
-        const string api="https://api.github.com/repos/bnt1993/LX02-Inventory/releases/latest";
-        button.Enabled=false;button.Text="Đang kiểm tra…";
-        string prompt;
-        try
-        {
-            using var http=new HttpClient {Timeout=TimeSpan.FromSeconds(12)};
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("LX02-Inventory/3.7.3");
-            using var response=await http.GetAsync(api);
-            if(!response.IsSuccessStatusCode)throw new IOException();
-            using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            if(!Version.TryParse(doc.RootElement.GetProperty("tag_name").GetString()?.TrimStart('v','V'),out var next))
-                throw new IOException();
-            var installed=typeof(InventoryWindow).Assembly.GetName().Version!;
-            if(IsDisposed)return;
-            if(next<=installed){MessageBox.Show(this,"Đang dùng bản "+installed.ToString(3)+". Chưa có bản mới hơn.","GitHub");return;}
-            prompt=$"Đã có bản {next}. Mở GitHub để tải bản cập nhật? Hãy sao lưu kho và thoát bản cũ trước khi thay tệp.";
-        }
-        catch(Exception)
-        {
-            prompt="Không đọc được bản phát hành công khai. Mở GitHub Releases bằng tài khoản đã đăng nhập để kiểm tra?";
-        }
-        finally
-        {
-            if(!button.IsDisposed){button.Text="Cập nhật";button.Enabled=true;}
-        }
-        if(!IsDisposed && MessageBox.Show(this,prompt,"Cập nhật",MessageBoxButtons.YesNo)==DialogResult.Yes)
-        {
-            try { Process.Start(new ProcessStartInfo(releases){UseShellExecute=true}); }
-            catch {MessageBox.Show(this,releases);}
-        }
+        // Use the signed-in browser for this private repository.
+        const string builds = "https://github.com/bnt1993/TrungTamVatTu-Build/commits/main/";
+        string installed = typeof(InventoryWindow).Assembly.GetName().Version!.ToString(3);
+        string prompt = $"Đang dùng V{installed}. Mở danh sách bản dựng trên GitHub?\n\n" +
+            "Đăng nhập bằng tài khoản có quyền. Chọn dấu kiểm xanh của bản mới, mở chi tiết windows-x64 trên CircleCI rồi chọn Artifacts.\n\n" +
+            "Đối chiếu SHA256.txt và sao lưu kho trước khi cập nhật đồng bộ máy chính, máy trạm.";
+        if (MessageBox.Show(this, prompt, "Cập nhật qua CircleCI", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        try { Process.Start(new ProcessStartInfo(builds) { UseShellExecute = true }); }
+        catch { MessageBox.Show(this, builds, "Mở liên kết trong trình duyệt"); }
     }
 }

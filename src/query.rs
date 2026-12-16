@@ -69,7 +69,9 @@ pub fn stock(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
     };
     let size=size(q(qv,"size"),&[25,50,100,200],50);let page=page(n(&sum,"n"),size,q(qv,"page"));let mut b=a.clone();b.extend(sort_args);b.extend([json!(size),json!((n(&page,"page")-1)*size)]);
     let mut rs=rows(db,&format!(
-        "SELECT {},p.order_type,p.min_lot_size,p.reorder_point,p.part_no FROM stock \
+        "SELECT {},p.order_type,p.min_lot_size,p.reorder_point,p.part_no, \
+         (SELECT SUM(b.qty) FROM stock b WHERE b.material=stock.material AND b.bin=stock.bin \
+          AND COALESCE(b.uom,'')=COALESCE(stock.uom,'')) AS bin_qty FROM stock \
          {PLANNING_JOIN} {w} {order} LIMIT ? OFFSET ?",STOCK.join(",")
     ),&b)?;
     let map=machine_index(db,&rs,scope)?;for r in &mut rs{if let Some(m)=map.get(&text(r,"material")){r["machineCount"]=m["n"].clone();r["machines"]=json!(text(m,"codes").split(", ").take(2).collect::<Vec<_>>());}else{r["machineCount"]=json!(0);r["machines"]=json!([]);}}

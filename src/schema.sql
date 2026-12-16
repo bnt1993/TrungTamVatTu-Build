@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS stock(material TEXT,plant TEXT,sloc TEXT,cat TEXT,bat
 CREATE INDEX IF NOT EXISTS ix_bin ON stock(bin);
 CREATE INDEX IF NOT EXISTS ix_bin_nocase ON stock(bin COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS ix_mat ON stock(material);
+CREATE INDEX IF NOT EXISTS ix_stock_bin_uom ON stock(material,bin,COALESCE(uom,''));
 CREATE INDEX IF NOT EXISTS ix_gr ON stock(gr);
 CREATE INDEX IF NOT EXISTS ix_sessions_uid ON sessions(uid);
 CREATE INDEX IF NOT EXISTS ix_sessions_exp ON sessions(exp);

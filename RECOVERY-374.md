@@ -1,10 +1,10 @@
-# Trung tâm Vật tư 3.7.2 trên Windows x64
+# Trung tâm Vật tư 3.7.4 trên Windows x64
 
 ## Trước khi cập nhật
 
 1. Trên máy chính, bấm phải biểu tượng Trung tâm Vật tư ở khay hệ thống. Chọn **Sao lưu ngay**. Kiểm tra tệp sao lưu mới và lưu bản riêng theo quy định của công ty.
 2. Đối chiếu SHA-256 của EXE với SHA256.txt trong cùng lượt đóng gói. Bản này chưa ký số. Chỉ chạy bản do IT kiểm tra, từ thư mục tin cậy.
-3. Khi các máy trạm đã ngừng nhập liệu, chọn **Dừng máy chủ và thoát**. Giữ bản cũ riêng. Mở V3.7.2 bằng tài khoản Windows đang vận hành kho, ở chế độ Máy chính hoặc Kho cục bộ. Nếu bị hỏi tạo kho mới, chọn **Không** và kiểm tra vị trí dữ liệu. Không tạo kho trắng để lấy mật khẩu.
+3. Khi các máy trạm đã ngừng nhập liệu, chọn **Dừng máy chủ và thoát**. Giữ bản cũ riêng. Mở V3.7.4 bằng tài khoản Windows đang vận hành kho, ở chế độ Máy chính hoặc Kho cục bộ. Nếu bị hỏi tạo kho mới, chọn **Không** và kiểm tra vị trí dữ liệu. Không tạo kho trắng để lấy mật khẩu.
 
 ## Admin duy nhất của kho cũ đã quên mật khẩu
 

@@ -1,15 +1,15 @@
 {
   "name": "kho-lx02",
-  "version": "2.3.0",
+  "version": "3.7.4",
   "private": true,
   "description": "Web app xem tồn kho từ file SAP LX02, phân quyền theo ID tài khoản",
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test",
-    "check": "node --check server.js && node --check lib/stock.js && node --check lib/usage.js && node --check lib/reconcile.js && node --check lib/archive.js && node --check public/app.js"
+    "start": "cargo run --release --locked -- --desktop",
+    "test": "cargo build --release --locked && node --test test/api.test.js",
+    "check": "node --check public/app.js && node --check public/operations.js && node --check public/login-3d.js && node --check public/push-sw.js && node --check test/api.test.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": "22.x"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

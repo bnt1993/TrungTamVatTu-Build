@@ -6,7 +6,7 @@ jobs:
       image: windows-server-2022-gui:current
       shell: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
     resource_class: windows.medium
-    working_directory: 'C:\bnt373'
+    working_directory: 'C:\bnt374'
     environment:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
@@ -15,17 +15,17 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Test recovery, data migration, Excel exports and package Desktop 3.7.3
+          name: Test recovery, data migration, Excel exports and package Desktop 3.7.4
           no_output_timeout: 25m
           command: |
             $ErrorActionPreference = 'Stop'
             & .\.circleci\build.ps1
       - store_artifacts:
           path: release
-          destination: V3.7.3-Windows-x64
+          destination: V3.7.4-Windows-x64
 
 workflows:
-  desktop-373:
+  desktop-374:
     jobs:
       - windows-x64:
           filters:

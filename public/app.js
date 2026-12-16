@@ -973,7 +973,7 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
   $('quantity-bin').textContent=row.bin||'—';
   $('quantity-unit').textContent=row.uom||'—';
   $('quantity-on-hand').hidden=isEdit;
-  $('quantity-stock').textContent=isEdit?'':num(row.qty);
+  $('quantity-stock').textContent=isEdit?'':num(row.bin_qty??row.qty);
   $('request-type').value=isEdit&&row.request_type==='loan'?'loan':'receive';
   $('request-note').value=isEdit?row.note||'':'';
   $('request-qty').value=isEdit?row.qty:1;$('quantity-error').textContent='';
@@ -988,7 +988,7 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
 }
 function updateStockWarning(){
   const warning=$('stock-warning');
-  warning.hidden=!editing||editing.isEdit||!($('request-qty').valueAsNumber>Number(editing.row.qty));
+  warning.hidden=!editing||editing.isEdit||!($('request-qty').valueAsNumber>Number(editing.row.bin_qty??editing.row.qty));
   warning.textContent=warning.hidden?'':'Vượt tồn tại Bin này. Vẫn có thể gửi để thủ kho kiểm tra.';
 }
 $('request-qty').oninput=updateStockWarning;
@@ -1079,7 +1079,8 @@ function requestTable(list,inbox){
     const pending=state==='pending',locked=state==='cancelled'||(pending&&transferred),readOnly=all||state==='deleted'||(inbox&&me.role==='admin');
     const keeperLocked=!!r.transfer_verified_by&&me.role==='keeper';
     const actions=readOnly?'Chỉ xem':keeperLocked
-      ? '<div class="request-row-actions">'+requestActionButton('delete','Xóa',false,'Xóa kèm lý do')+'</div>'
+      ? '<div class="request-row-actions">'+(pending&&inbox?requestActionButton('confirm','Xác nhận',false,'Duyệt yêu cầu cũ đã transfer'):'')+
+        requestActionButton('delete','Xóa',false,'Xóa kèm lý do')+'</div>'
       : inbox
       ? '<div class="request-row-actions">'+(state==='loaned'
         ? requestActionButton('return','Đã hoàn trả',false)
@@ -1094,6 +1095,7 @@ function requestTable(list,inbox){
       '<span>'+(transferred?'Đã transfer':'Chưa transfer')+'</span>')+
       (transferred?(r.transfer_verified_by?
         '<small class="request-transfer-meta">Đã xác nhận · '+esc(r.transfer_verified_by)+'</small>':
+        pending?'<small class="request-transfer-meta muted">Chờ duyệt yêu cầu</small>':
         inbox&&!readOnly&&state!=='cancelled'&&r.owner!==me.id?
           requestActionButton('verify_transfer','Xác nhận transfer',false,'Xác nhận transfer'):'<small class="request-transfer-meta muted">'+(state==='cancelled'?'Cần hoàn tác':'Chờ kho xác nhận')+'</small>'):'');
     const returnedAt=r.returned_at?'<small class="request-return-time muted">'+esc(stamp(r.returned_at))+'</small>':'';

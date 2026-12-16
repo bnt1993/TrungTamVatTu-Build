@@ -6,7 +6,7 @@ if ($env:CIRCLECI -ne 'true') {
 }
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $root = (Get-Location).Path
-$temp = Join-Path $env:TEMP ("bnt373-" + [guid]::NewGuid().ToString('N'))
+$temp = Join-Path $env:TEMP ("bnt374-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -73,6 +73,7 @@ if (!(Get-Command node.exe -ErrorAction SilentlyContinue) -or (node.exe -v) -not
 }
 Invoke-Checked node.exe @('-v')
 Invoke-Checked npm.cmd @('ci','--no-audit','--no-fund')
+Invoke-Checked npm.cmd @('run','check')
 Invoke-Checked cargo.exe @('test','--release','--locked')
 Invoke-Checked cargo.exe @('build','--release','--locked')
 $env:RUST_SERVER_BIN = (Resolve-Path 'target\release\lx02-server.exe').Path
@@ -83,7 +84,7 @@ Invoke-Checked dotnet.exe @('publish','desktop/TrungTamVatTu.Desktop.csproj','-c
 $exe = Join-Path $dist 'TrungTamVatTu.Desktop.exe'
 foreach ($file in @($env:RUST_SERVER_BIN,$exe)) {
     $meta = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
-    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.7\.3(\.|$)') {
+    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.7\.4(\.|$)') {
         throw "Invalid publisher or version in $file"
     }
 }
@@ -113,8 +114,8 @@ foreach ($attempt in 1,2) {
 $release = Join-Path $root 'release'
 New-Item -ItemType Directory -Path $release | Out-Null
 Copy-Item -LiteralPath $exe -Destination $release
-Copy-Item -LiteralPath RECOVERY-372.md -Destination $release
+Copy-Item -LiteralPath RECOVERY-374.md -Destination $release
 Copy-Item -LiteralPath docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.7.2.pdf -Destination $release
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 "$hash  TrungTamVatTu.Desktop.exe" | Set-Content -Path "$release\SHA256.txt" -Encoding ASCII
-Write-Host "BNT Works Desktop v3.7.3 x64 SHA256 $hash"
+Write-Host "BNT Works Desktop v3.7.4 x64 SHA256 $hash"

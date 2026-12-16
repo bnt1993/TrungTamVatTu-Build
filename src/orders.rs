@@ -52,7 +52,15 @@ pub fn create(
                 "Giỏ đã gửi. Hãy kiểm tra lịch sử trước khi tạo phiếu khác.",
             ));
         }
-        return Ok(json!({"id":prior["cart_id"],"replayed":true}));
+        let saved = cart_rows(db, n(&prior, "cart_id"))?;
+        let active = saved.iter().filter(|r| r["deleted_by"].is_null()).count();
+        if active != lines.len() {
+            return Err(Error::new(409, format!(
+                "Phiếu G{} đã gửi trước đó, {} / {} dòng đã bị xóa. Hãy kiểm tra lịch sử trước khi lập giỏ mới.",
+                prior["cart_id"], lines.len().saturating_sub(active), lines.len()
+            )));
+        }
+        return Ok(json!({"id":prior["cart_id"],"replayed":true,"count":active}));
     }
     // A cart can outlive an import. Check the current snapshot inside the
     // write transaction, after resolving retries of an already accepted cart.
@@ -61,14 +69,14 @@ pub fn create(
     for line in &lines {
         let current = one(
             db,
-            "SELECT qty FROM stock WHERE material=? AND bin=? AND COALESCE(uom,'')=? LIMIT 1",
+            "SELECT SUM(qty) qty FROM stock WHERE material=? AND bin=? AND COALESCE(uom,'')=?",
             &[
                 line["material"].clone(),
                 line["bin"].clone(),
                 line["uom"].clone(),
             ],
         )?;
-        if current.is_null() {
+        if current["qty"].is_null() {
             return Err(Error::new(
                 409,
                 format!(
@@ -81,7 +89,11 @@ pub fn create(
         over |= line["qty"].as_f64().unwrap_or(0.) > available;
         stock.push(available);
     }
-    if over && body["accept_over"] != true {
+    // An acknowledgement is valid only for the balances shown to the operator.
+    let accepted = body["accept_over"] == true && body["balances"].as_array().is_some_and(|seen| {
+        seen.len() == stock.len() && seen.iter().zip(&stock).all(|(a, b)| a.as_f64() == Some(*b))
+    });
+    if over && !accepted {
         return Ok(json!({"stock":stock}));
     }
     let mut cart = 0;
@@ -117,20 +129,23 @@ fn visible(user: &Value, r: &Value) -> bool {
             && in_scope(&text(r, "bin"), &text(user, "scope")))
 }
 
-pub fn slip(db: &Connection, user: &Value, id: i64) -> Result<Value> {
-    let line = one(
-        db,
-        "SELECT * FROM material_requests WHERE id=?",
-        &[json!(id)],
-    )?;
-    if line.is_null() || !visible(user, &line) {
-        return Err(Error::new(404, "Không tìm thấy phiếu."));
-    }
-    let cart = n(&line, "cart_id");
-    let mut list = if cart > 0 {
-        cart_rows(db, cart)?
+pub fn slip(db: &Connection, user: &Value, key: &str) -> Result<Value> {
+    let missing = || Error::new(404, "Không tìm thấy phiếu.");
+    let group = key.strip_prefix('G');
+    let id = group.unwrap_or(key).parse::<i64>().ok().filter(|i| *i > 0).ok_or_else(missing)?;
+    // Older clients refer to the first row by number, even after its owner removes it.
+    let (cart, mut list) = if group.is_some() {
+        (id, cart_rows(db, id)?)
     } else {
-        vec![line]
+        let line = one(db, "SELECT * FROM material_requests WHERE id=?", &[json!(id)])?;
+        if line.is_null() {
+            (id, cart_rows(db, id)?)
+        } else if !visible(user, &line) {
+            return Err(missing());
+        } else {
+            let cart = n(&line, "cart_id");
+            if cart > 0 { (cart, cart_rows(db, cart)?) } else { (0, vec![line]) }
+        }
     };
     let can_confirm = user["role"] == "keeper"
         && list
@@ -138,6 +153,9 @@ pub fn slip(db: &Connection, user: &Value, id: i64) -> Result<Value> {
             .all(|r| in_scope(&text(r, "bin"), &text(user, "scope")));
     let total = list.len();
     list.retain(|r| visible(user, r));
+    if list.is_empty() {
+        return Err(missing());
+    }
     let partial = total != list.len();
     let number = if cart > 0 {
         format!("G{cart}")
@@ -181,7 +199,7 @@ pub fn confirm(
     }
     let pending: Vec<Value> = lines
         .iter()
-        .filter(|r| r["deleted_by"].is_null() && r["transfer_verified_by"].is_null()
+        .filter(|r| r["deleted_by"].is_null()
             && r["cancelled_by"].is_null() && r["confirmed_by"].is_null())
         .map(|r| json!([r["id"], r["revision"]]))
         .collect();

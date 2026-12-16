@@ -246,16 +246,17 @@ function inventoryOperations(){
   }
   function add(row,qty=1,type=null,note=''){
     if(!enabled()||sending||!rows.includes(row)||$('rows').inert)return;
+    const available=row.bin_qty??row.qty;
     const item=cart.items.find(r=>r.material===row.material&&r.bin===row.bin&&r.uom===(row.uom||''));
     if(note&&cart.note&&cart.note!==note)return flash('Giỏ đã có ghi chú chung khác. Hãy sửa ghi chú trong giỏ.','warn');
-    if(item){item.qty=Number(item.qty||0)+qty;item.available=row.qty;if(type)item.request_type=type;}
+    if(item){item.qty=Number(item.qty||0)+qty;item.available=available;if(type)item.request_type=type;}
     else{
       if(cart.items.length>=50)return flash('Giỏ đã đạt 50 dòng.','warn');
-      cart.items.push({material:row.material,bin:row.bin,uom:row.uom||'',available:row.qty,descr:row.descr,qty,request_type:type||'receive'});
+      cart.items.push({material:row.material,bin:row.bin,uom:row.uom||'',available,descr:row.descr,qty,request_type:type||'receive'});
     }
     if(note)cart.note=note;
     saveCart();
-    const over=(item?.qty||qty)>row.qty;
+    const over=(item?.qty||qty)>available;
     setTimeout(()=>flash(row.material+' · '+(over?'Số lượng trong giỏ vượt tồn tại Bin.':'Đã thêm vào giỏ'),over?'warn':'success'),0);
     return true;
   }
@@ -302,7 +303,7 @@ function inventoryOperations(){
     if(exceeds&&!confirm('Có dòng vượt tồn tại Bin. Vẫn gửi để thủ kho kiểm tra?'))return;
     sending=true;drawCart();message('cart-error');
     try{
-      const result=await send('/api/requests/cart',{client_id:active.id,note:active.note,accept_over:exceeds,
+      const result=await send('/api/requests/cart',{client_id:active.id,note:active.note,accept_over:exceeds,balances:active.items.map(r=>r.available),
         items:active.items.map(({material,bin,uom,qty,request_type})=>({material,bin,uom,qty,request_type}))});
       if(user!==me||active!==cart)return;
       if(result.stock){
@@ -310,7 +311,7 @@ function inventoryOperations(){
         saveCart();message('cart-error','Tồn kho đã thay đổi. Kiểm tra các dòng vượt tồn rồi gửi lại.');return;
       }
       cart=emptyCart();saveCart();$('cart-dialog').close();
-      flash('Đã ghi nhận phiếu G'+result.id+' · '+active.items.length+' dòng');
+      flash((result.replayed?'Đã ghi nhận trước đó · Phiếu G':'Đã ghi nhận phiếu G')+result.id+' · '+result.count+' dòng');
       if(tabId==='inbox'||tabId==='requests')refreshRequests(tabId);
     }catch(error){
       if(me===user)message('cart-error',error.message+(error.status?'':' Hãy thử lại với giỏ này.'));
@@ -318,9 +319,9 @@ function inventoryOperations(){
   };
   const slip=$('slip-dialog');
   let slipId,version=0,documentData,slipRefresh;
-  const pendingRows=d=>d.rows.filter(r=>requestState(r)==='pending'&&!r.transfer_verified_by).map(r=>[r.id,r.revision]);
+  const pendingRows=d=>d.rows.filter(r=>requestState(r)==='pending').map(r=>[r.id,r.revision]);
   function slipButton(row){
-    return enabled()?'<button type="button" class="slip-link" title="Xem và in phiếu QR" data-slip="'+row.id+'">'+esc(row.id)+(row.cart_id?'<small>G'+row.cart_id+'</small>':'')+'</button>':esc(row.id);
+    return enabled()?'<button type="button" class="slip-link" title="Xem và in phiếu QR" data-slip="'+(row.cart_id?'G'+row.cart_id:row.id)+'">'+esc(row.id)+(row.cart_id?'<small>G'+row.cart_id+'</small>':'')+'</button>':esc(row.id);
   }
   function renderSlip(d){
     const first=d.rows[0],pending=pendingRows(d);

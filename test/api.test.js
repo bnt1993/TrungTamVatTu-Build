@@ -1,5 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),XLSX=require('xlsx'),bcrypt=require('bcryptjs'),Database=require('better-sqlite3');
+const rustBin=process.env.RUST_SERVER_BIN||path.resolve(__dirname,'../target/release/lx02-server'+(process.platform==='win32'?'.exe':''));
+if(!fs.existsSync(rustBin))throw new Error('Chạy npm test để biên dịch máy chủ Rust trước.');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'lx02-test-'));
 process.env.DB_FILE=path.join(dir,'legacy.db');
 // Cấu trúc DB tương thích với v1: kiểm tra migration không làm mất stock.
@@ -9,24 +11,21 @@ CREATE TABLE sessions(token TEXT PRIMARY KEY,uid TEXT NOT NULL,exp INTEGER NOT N
 CREATE TABLE stock(material TEXT,plant TEXT,sloc TEXT,cat TEXT,batch TEXT,sp TEXT,spno TEXT,descr TEXT,stype TEXT,bin TEXT,qty REAL,uom TEXT,gr TEXT);
 CREATE TABLE imports(id INTEGER PRIMARY KEY AUTOINCREMENT,file TEXT,rows INTEGER,uid TEXT,at TEXT);
 INSERT INTO stock VALUES('OLD','P1','S1','','','','','Kept before import','001','0101-OLD',1,'EA','2020-01-01');`);
-legacy.prepare('INSERT INTO users(id,name,hash,role) VALUES(?,?,?,?)').run('admin','Admin test',bcrypt.hashSync('AdminTest!1',4),'admin');if(process.env.RUST_SERVER_BIN){
-  legacy.prepare('INSERT INTO sessions(token,uid,exp) VALUES(?,?,?)').run('a'.repeat(64),'admin',Date.now()+3600000);
-}
+legacy.prepare('INSERT INTO users(id,name,hash,role) VALUES(?,?,?,?)').run('admin','Admin test',bcrypt.hashSync('AdminTest!1',4),'admin');
+legacy.prepare('INSERT INTO sessions(token,uid,exp) VALUES(?,?,?)').run('a'.repeat(64),'admin',Date.now()+3600000);
 legacy.close();
-const rustBin=process.env.RUST_SERVER_BIN;
-let app,db;if(!rustBin){({app,db}=require('../server'));}
+let db;
 const passwd='TempPass!123',changed='Changed!1234';
 const hdr=['Material','Plant','Storage Location','Material Description','Storage Type','Storage Bin','Available stock','Base Unit of Measure','GR Date'];
 const mk=(rows,headers=hdr)=>{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([headers,...rows]),'LX02');return XLSX.write(wb,{type:'buffer',bookType:'xlsx'});};
 const row=(id,bin,qty,unit='EA',gr='2021-01-01',desc='Test material')=>[id,'P1','S1',desc,'001',bin,qty,unit,gr];
 test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quyền, nhật ký',async t=>{
-  let base,server,child;
+  let base,child;
   t.after(async()=>{
-    if(server)await new Promise(r=>server.close(r));
     if(child&&!child.killed){child.kill();await new Promise(r=>{if(child.exitCode!==null||child.signalCode!==null)r();else child.once('exit',r);});}
     if(db)db.close();fs.rmSync(dir,{recursive:true,force:true});
   });
-  if(rustBin){
+  {
     const net=require('node:net'),probe=net.createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const port=probe.address().port;await new Promise(r=>probe.close(r));
     base='http://127.0.0.1:'+port;
     const {spawn,execFileSync}=require('node:child_process');
@@ -37,13 +36,11 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     let spawnErr;child.on('error',e=>spawnErr=e);
     let ready=false;for(let i=0;i<150;i++){if(spawnErr||child.exitCode!==null)break;try{const r=await fetch(base+'/health');if(r.ok&&((await r.json()).edition==='rust')){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100));}
     assert.ok(ready,'Rust server failed to start: '+(spawnErr||errors));db=new Database(process.env.DB_FILE);
-  }else{
-    server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));base='http://127.0.0.1:'+server.address().port;
   }
   function client(){
     let cookie='';
     return {async request(url,{method='GET',body,bytes,extra={},headers={}}={}){
-      const h={...(rustBin && method!=='GET'?{'X-LX02-Request':'1'}:{}),...headers,...(cookie?{cookie}:{})};let payload;
+      const h={...(method!=='GET'?{'X-LX02-Request':'1'}:{}),...headers,...(cookie?{cookie}:{})};let payload;
       if(bytes){const f=new FormData();for(const [index,file] of (Array.isArray(bytes)?bytes:[bytes]).entries())f.append('file',new Blob([file]),'LX02-'+(index+1)+'.xlsx');for(const [k,v] of Object.entries(extra))f.append(k,String(v));payload=f;}
       else if(body!==undefined){h['Content-Type']='application/json';payload=JSON.stringify(body);}
       const r=await fetch(base+url,{method,headers:h,body:payload});
@@ -60,7 +57,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
   const upload=(c,u,b,extra)=>c.request(u,{method:'POST',bytes:b,extra});
   const status=(r,n)=>{assert.equal(r.status,n,JSON.stringify(r.data));return r.data;};
   const confirm=(c,bytes,p)=>upload(c,'/api/import',bytes,{digest:p.digest,revision:p.revision,scopeToken:p.scopeToken});
-  if(rustBin)await t.test('Nhà phát hành và biểu tượng trên web',async()=>{
+  await t.test('Nhà phát hành và biểu tượng trên web',async()=>{
     const home=await visitor.request('/');
     assert.match(status(home,200).toString(),/<meta name="author" content="BNT Works">/);
     const manifest=await visitor.request('/manifest.webmanifest');
@@ -100,7 +97,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await viewer.request('/api/imports'),403);
     status(await visitor.request('/api/login',{method:'POST',body:{id:'admin',password:'AdminTest!1'},headers:{Origin:'https://other.example'}}),403);
   });
-  if(rustBin)await t.test('Quên mật khẩu · gộp yêu cầu, phân quyền, xử lý một lần',async()=>{
+  await t.test('Quên mật khẩu · gộp yêu cầu, phân quyền, xử lý một lần',async()=>{
     const id='forgot-test',account=client();
     status(await post(admin,'/api/users',{id,role:'viewer',password:passwd}),200);
     const request=uid=>post(visitor,'/api/password-request',{id:uid});
@@ -141,7 +138,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.equal(status(await account.request('/api/me'),200).must,0);
     const reset=status(await post(admin,'/api/users/'+id+'/reset',{}),200);
     status(await account.request('/api/me'),401);
-    if(rustBin){
+    {
       assert.equal(reset.activation,undefined);
       db.prepare('UPDATE users SET temp_until=1 WHERE id=?').run(id);
       status(await login(account,id,'00000000'),401);
@@ -150,7 +147,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await login(account,id,'00000000'),200);
     assert.equal(status(await account.request('/api/me'),200).must,1);
   });
-  if(rustBin)await t.test('Cookie phiên được băm, làm mới khi đổi mật khẩu và thu hồi khi đăng xuất',async()=>{
+  await t.test('Cookie phiên được băm, làm mới khi đổi mật khẩu và thu hồi khi đăng xuất',async()=>{
     const cookie=r=>r.headers.get('set-cookie').split(';')[0];
     const credential=c=>c.slice('sid='.length);
     const requestWithCookie=(c,path='/api/me',options={})=>visitor.request(path,{
@@ -189,7 +186,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await requestWithCookie(current),401);
     status(await login(viewer,'viewer',changed),200);
   });
-  if(rustBin)await t.test('Web Push chỉ cho thủ kho đăng ký và tắt thiết bị Chrome hợp lệ',async()=>{
+  await t.test('Web Push chỉ cho thủ kho đăng ký và tắt thiết bị Chrome hợp lệ',async()=>{
     const {createECDH,randomBytes}=require('node:crypto');
     const device=createECDH('prime256v1');device.generateKeys();
     const config=status(await keeper.request('/api/push/config'),200);
@@ -212,7 +209,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
   });
   const initial=mk([row('000123','0101-A',12.5),row('200','0201-B',3,'KG','2026-11-01'),row('300','0201-C',0,'EA','','=2+2')]);
   await t.test('Preview không ghi, sai file không ghi, chỉ thủ kho được nhập, commit hợp lệ',async()=>{
-    status(await upload(admin,'/api/import/preview',initial),rustBin?200:403);
+    status(await upload(admin,'/api/import/preview',initial),200);
     status(await upload(viewer,'/api/import/preview',initial),403);
     const invalid=mk([row('ERR','0101-A','oops')]);
     const bad=status(await upload(keeper,'/api/import/preview',invalid),400);assert.equal(bad.errorCount,1);
@@ -234,7 +231,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const csv=status(await viewer.request('/api/stock.csv'),200).toString();
     assert.ok(!csv.includes('000123'));assert.ok(csv.includes('"\'=2+2"'));
     const ex=status(await keeper.request('/api/stock.xlsx?sap=000123&exact=1'),200);
-    const wb=XLSX.read(ex,{type:'buffer'});const ws=wb.Sheets[wb.SheetNames[0]];assert.equal(ws.A2.v,'000123');assert.equal(ws.A2.t,'s');const qty=rustBin?ws.E2:ws.K2;assert.equal(qty.v,12.5);assert.equal(qty.t,'n');assert.equal(rustBin?ws.J1.v:ws.M1.v,rustBin?'BM No':'Mã máy');assert.equal(ws.N1,undefined);assert.ok(!csv.includes('Ngày nhập (GR)'));
+    const wb=XLSX.read(ex,{type:'buffer'});const ws=wb.Sheets[wb.SheetNames[0]];assert.equal(ws.A2.v,'000123');assert.equal(ws.A2.t,'s');const qty=ws.E2;assert.equal(qty.v,12.5);assert.equal(qty.t,'n');assert.equal(ws.J1.v,'BM No');assert.equal(ws.N1,undefined);assert.ok(!csv.includes('Ngày nhập (GR)'));
   });
   await t.test('Nguồn History và Materials used: preview, gộp, phân quyền, mã máy và xuất lịch sử',async()=>{
     const hh=['Plant','Storage Location','Material Document','Material Doc.Item','Posting Date','Movement Type','Material','Qty in unit of entry','Unit of Entry','Cost Center','Purchase order'];
@@ -277,14 +274,14 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.equal(full.groups.find(x=>x.kind==='out').qty,16);
     assert.equal(full.repairs[1].equipment,'00010001');
     const range=status(await admin.request('/api/usage/material?material=000123&from=2026-11-03&movement=201'),200);
-    if(rustBin){assert.ok(full.forecast.units.length);assert.deepEqual(range.forecast,full.forecast);}
+    {assert.ok(full.forecast.units.length);assert.deepEqual(range.forecast,full.forecast);}
     assert.equal(range.historyPage.total,2);assert.equal(range.counts.in,0);assert.equal(range.machineCount,2);
     status(await admin.request('/api/usage/material?material=000123&from=2026-02-30'),400);
     const restricted=status(await scoped.request('/api/usage/material?material=000123'),200);
     assert.deepEqual(restricted.counts,{in:1,out:1,other:1});assert.equal(restricted.machineCount,2);
     status(await viewer.request('/api/usage/material?material=000123'),403);
     const dates=material=>'/api/usage/latest-dates?material='+material;
-    if(rustBin){
+    {
       assert.deepEqual(status(await admin.request(dates('000123')),200),{last_in:'2026-11-02',last_out:'2026-11-04'});
       assert.deepEqual(status(await scoped.request(dates('000123')),200),{last_in:'2026-11-02',last_out:'2026-11-04'});
       assert.deepEqual(status(await viewer.request(dates('200')),200),{last_in:null,last_out:'2026-11-02'});
@@ -296,11 +293,11 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const x=status(await scoped.request('/api/usage/history.xlsx?material=000123&movement=201'),200),ws=XLSX.read(x,{type:'buffer'}).Sheets['Lich su SAP'];
     assert.equal(ws.C2.v,'Xuất');assert.equal(ws.E2.v,-5);assert.equal(ws.E2.t,'n');assert.equal(ws.A3,undefined);
     const stockX=status(await keeper.request('/api/stock.xlsx?equipment=00010001'),200);
-    assert.equal(XLSX.read(stockX,{type:'buffer'}).Sheets['Ton kho LX02'][rustBin?'J2':'M2'].v,'00010001, 00010002');
+    assert.equal(XLSX.read(stockX,{type:'buffer'}).Sheets['Ton kho LX02']['J2'].v,'00010001, 00010002');
     db.prepare("INSERT INTO stock(material,plant,sloc,bin,qty) VALUES('000123','P1','S1','0201-AMBIG',1)").run();
     try{
       const ambiguous=status(await scoped.request('/api/usage/material?material=000123'),200);
-      if(rustBin)assert.deepEqual(status(await scoped.request(dates('000123')),200),{last_in:null,last_out:null});
+      assert.deepEqual(status(await scoped.request(dates('000123')),200),{last_in:null,last_out:null});
       assert.equal(ambiguous.historyPage.total,0);assert.equal(ambiguous.machineCount,0);
       assert.equal(status(await scoped.request('/api/stock?equipment=00010001'),200).sum.n,0);
     }finally{db.prepare("DELETE FROM stock WHERE bin='0201-AMBIG'").run();}
@@ -354,7 +351,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const p=status(await upload(keeper,'/api/import/preview',bytes),200);
     assert.equal(p.sample[0].material,'000123');assert.equal(p.sample[0].bin,'0101');
   });
-  if(rustBin) await t.test('V3.7 · Giỏ nhiều dòng, giới hạn Bin, mã QR và kiểm tra phiên bản trước khi xác nhận',async()=>{
+  await t.test('V3.7 · Giỏ nhiều dòng, giới hạn Bin, mã QR và kiểm tra phiên bản trước khi xác nhận',async()=>{
     const item={material:'CART-TEST',bin:'0101-A',uom:'EA',request_type:'receive',qty:2};
     const other={...item,material:'CART-TEST2',request_type:'loan'};
     for(const row of [item,other])db.prepare("INSERT INTO stock(material,bin,qty,uom) VALUES(?,?,3,'EA')").run(row.material,row.bin);
@@ -384,7 +381,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await scoped.request('/api/online'),403);
     assert.ok(status(await admin.request('/api/online'),200).some(row=>row.id===ping.id));
   });
-  if(rustBin) await t.test('V3.6.2 · Gửi lại cùng phiếu chỉ ghi một lần, kể cả khi gửi đồng thời',async()=>{
+  await t.test('V3.6.2 · Gửi lại cùng phiếu chỉ ghi một lần, kể cả khi gửi đồng thời',async()=>{
     const item=db.prepare("SELECT material,bin,uom FROM stock WHERE bin='0101-A' LIMIT 1").get();
     const payload={...item,action:'create',qty:2,client_id:'a'.repeat(32)};
     const create=overrides=>post(scoped,'/api/requests',{...payload,...overrides});
@@ -405,7 +402,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     }
     status(await create(),409);
   });
-  if(process.env.RUST_SERVER_BIN) await t.test('Yêu cầu vật tư riêng tư và khóa sau xác nhận',async()=>{
+  await t.test('Yêu cầu vật tư riêng tư và khóa sau xác nhận',async()=>{
     const item=db.prepare("SELECT material,bin,uom FROM stock WHERE bin='0101-A' LIMIT 1").get();
     const create=()=>post(scoped,'/api/requests',{...item,action:'create',qty:2});
     status(await create(),200);
@@ -424,7 +421,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const [pending]=status(await scoped.request('/api/requests'),200);
     status(await post(scoped,'/api/requests',{reason:'Đã đối chiếu thực tế',id:pending.id,action:'delete',revision:pending.revision}),200);
   });
-  if(rustBin)await t.test('Nhập bổ sung lưu dòng hợp lệ và bỏ các dòng lỗi hoặc xung đột',async()=>{
+  await t.test('Nhập bổ sung lưu dòng hợp lệ và bỏ các dòng lỗi hoặc xung đột',async()=>{
     const historyHeaders=['Plant','Storage Location','Material Document','Material Doc.Item','Posting Date','Movement Type','Material','Qty in unit of entry','Unit of Entry'];
     const valid=['P1','S1','900','1','2026-11-04','201','PARTIAL-HISTORY',-2,'EA'];
     const invalid=['','S1','901','1','2026-11-04','201','PARTIAL-HISTORY',-3,'EA'];
@@ -448,7 +445,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await upload(keeper,'/api/import',mk([row('000123','0101-A',1),row('BROKEN','0101-B','oops')]),{mode:'direct'}),400);
     assert.equal(db.prepare("SELECT qty FROM stock WHERE material='000123' AND bin='0101-A'").get().qty,original);
   });
-  if(rustBin)await t.test('Thủ kho sửa và xóa yêu cầu đang chờ trong phạm vi',async()=>{
+  await t.test('Thủ kho sửa và xóa yêu cầu đang chờ trong phạm vi',async()=>{
     status(await post(viewer,'/api/requests',{action:'create',material:'200',bin:'0201-B',uom:'KG',qty:1}),200);
     const [request]=status(await viewer.request('/api/requests'),200);
     const action=(client,op)=>post(client,'/api/requests',{reason:'Đã đối chiếu thực tế',action:op,id:request.id,qty:4,revision:request.revision});
@@ -485,7 +482,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await action(keeper,'confirm'),409);
     status(await action(keeper,'delete'),409);
   });
-  if(rustBin)await t.test('V3.6 · chủ phiếu đặt transfer, kho xác nhận riêng, nhận luôn và quyền đọc',async()=>{
+  await t.test('V3.6 · chủ phiếu đặt transfer, kho xác nhận riêng, nhận luôn và quyền đọc',async()=>{
     const route='/api/requests';
     status(await post(viewer,route,{action:'create',material:'200',bin:'0201-B',uom:'KG',qty:1,request_type:'loan',note:'Phiếu gốc'}),200);
     const [row]=status(await viewer.request(route),200);
@@ -550,17 +547,17 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
       assert.deepEqual(await ids(filters),selected);
       assert.deepEqual(await ids(filters+'&all=1'),[foreign,...selected]);
       assert.deepEqual(await ids(filters+'&all=1&id=keeper'),[foreign]);
+      const other=status(await viewer.request(all),200).rows.find(r=>r.id===foreign);
+      assert.ok(other && !other.deleted_by);
+      status(await post(viewer,route,{id:other.id,action:'transfer_on',revision:other.revision}),403);
     }finally{
       const remove=db.prepare('DELETE FROM material_requests WHERE id=?');
       for(const id of [...selected,excluded,foreign])remove.run(id);
     }
-    const other=status(await viewer.request(all),200).rows.find(r=>r.owner!=='viewer');
-    assert.ok(other);
-    status(await post(viewer,route,{id:other.id,action:'transfer_on',revision:other.revision}),403);
     await permission(false);status(await viewer.request(all),403);
     status(await viewer.request(excel+'?all=1'),403);
   });
-  if(rustBin)await t.test('Ghim, đếm lượt, xóa lịch sử riêng theo tài khoản',async()=>{
+  await t.test('Ghim, đếm lượt, xóa lịch sử riêng theo tài khoản',async()=>{
     const history='/api/search-history',save=(body,who=viewer)=>post(who,history,body);
     status(await save({sap:'0012'}),200);
     const [item]=status(await viewer.request(history),200);
@@ -575,7 +572,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await save({action:'delete',id:item.id}),200);
     assert.deepEqual(status(await viewer.request(history),200),[]);
   });
-  if(rustBin)await t.test('Total.xlsx ghép theo mã SAP, giữ số 0 và bỏ qua mã xung đột',async()=>{
+  await t.test('Total.xlsx ghép theo mã SAP, giữ số 0 và bỏ qua mã xung đột',async()=>{
     const headers=['Mã SAP','Type order(Z1 orPD)','Min lot size','Reorder point','Part No'];
     const totalRows=[
       ['000123','z1',0,12.5,'00077'],
@@ -621,7 +618,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.equal((await result(admin,'000123'))[0].part_no,'00099');
     assert.equal((await result(viewer,'200'))[0].part_no,'P-200');
   });
-  if(rustBin)await t.test('Mượn vật tư: ghi chú, xác nhận, hoàn trả và phân quyền',async()=>{
+  await t.test('Mượn vật tư: ghi chú, xác nhận, hoàn trả và phân quyền',async()=>{
     const item={material:'200',bin:'0201-B',uom:'KG',qty:2};
     const baseRequest={action:'create',...item,request_type:'loan',note:'Dùng thử máy'};
     status(await post(viewer,'/api/requests',{...baseRequest,note:'x'.repeat(501)}),400);
@@ -671,7 +668,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.deepEqual(status(await keeper.request('/api/requests/list?type=loan&transfer=done'),200),[]);
     assert.equal(status(await keeper.request('/api/requests/list?type=loan&transfer=pending'),200)[0].id,loan.id);
   });
-  if(rustBin)await t.test('Xóa sau xác nhận transfer yêu cầu lý do, giữ lịch sử và Excel',async()=>{
+  await t.test('Xóa sau xác nhận transfer yêu cầu lý do, giữ lịch sử và Excel',async()=>{
     const route='/api/requests';
     const {id}=status(await post(viewer,route,{action:'create',material:'200',bin:'0201-B',uom:'KG',qty:2,note:'Ghi chú gốc'}),200);
     const act=(c,action,revision,reason)=>post(c,route,{id,revision,action,reason,qty:7});
@@ -696,7 +693,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.equal(entry['Trạng thái'],'Đã xóa');
     assert.equal(entry['Lý do xóa'],why);
   });
-  if(rustBin)await t.test('Trạng thái thư mục ảnh theo quyền và nguồn ảnh máy chính',async()=>{
+  await t.test('Trạng thái thư mục ảnh theo quyền và nguồn ảnh máy chính',async()=>{
     assert.equal(status(await admin.request('/api/storage'),200).database,process.env.DB_FILE);
     status(await keeper.request('/api/storage'),403);
     status(await viewer.request('/api/storage'),403);
@@ -732,7 +729,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await remove(admin,'/api/users/admin'),400);
     status(await remove(admin,'/api/users/ADMIN'),400);
     let requestId;
-    if(rustBin){
+    {
       status(await post(visitor,'/api/password-request',{id}),200);
       assert.equal(db.prepare('SELECT count(*) n FROM password_requests WHERE uid=?').get(id).n,1);
       status(await post(account,'/api/search-history',{sap:'000123'}),200);
@@ -748,7 +745,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.ok(!status(await admin.request('/api/users'),200).some(u=>u.id===id));
     assert.equal(db.prepare('SELECT count(*) n FROM sessions WHERE uid=?').get(id).n,0);
     assert.ok(status(await admin.request('/api/audit'),200).some(x=>x.action==='Xóa tài khoản'&&x.uid==='admin'&&x.target===id));
-    if(rustBin){
+    {
       assert.equal(db.prepare('SELECT owner FROM material_requests WHERE id=?').get(requestId).owner,id);
       assert.ok(db.prepare('SELECT seq FROM request_events WHERE request_id=?').get(requestId));
       for(const sql of ['SELECT uid FROM password_requests WHERE uid=?','SELECT uid FROM push_subscriptions WHERE uid=?','SELECT owner FROM stock_searches WHERE owner=?'])assert.equal(db.prepare(sql).get(id),undefined);
@@ -771,7 +768,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await viewer.request('/api/me'),401);
     const a=status(await admin.request('/api/audit'),200);assert.ok(a.some(x=>x.action==='Nhập LX02'));assert.ok(a.some(x=>x.action==='Đặt lại mật khẩu'));
   });
-  if(rustBin)await t.test('Admin nhập nhiều tệp LX02, đối chiếu chung và giữ dữ liệu khi tệp trùng khóa',async()=>{
+  await t.test('Admin nhập nhiều tệp LX02, đối chiếu chung và giữ dữ liệu khi tệp trùng khóa',async()=>{
     const update=mk([['scoped','','Thủ kho']],['ID','Khu vực','Vai trò']);
     status(await upload(admin,'/api/users/upload',update),200);
     assert.equal(status(await scoped.request('/api/me'),200).scope,'0101');
@@ -797,7 +794,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await upload(admin,route,[first,first],{mode:'direct'}),400);
     assert.deepEqual(quantities(),[7,9]);
   });
-  if(rustBin)await t.test('Lọc tồn theo điểm đặt hàng lại và xuất đúng kết quả',async()=>{
+  await t.test('Lọc tồn theo điểm đặt hàng lại và xuất đúng kết quả',async()=>{
     for(const [code,quantity,point] of [['RP-A',11,10],['RP-E',10,10],['RP-B',9,10],['RP-Z',0,0],['RP-U',5,null]]){
       db.prepare("INSERT INTO stock(material,bin,qty,uom) VALUES(?,'0101-REORDER',?,'EA')").run(code,quantity);
       if(point!==null)db.prepare("INSERT INTO material_planning(key,order_type,reorder_point,part_no) VALUES(?,'PD',?,'')").run(code,point);
@@ -815,7 +812,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const history=status(await scoped.request('/api/search-history'),200);
     assert.equal(JSON.parse(history[0].filters).reorder,'zero');
   });
-  if(rustBin)await t.test('V3.6 · 150.000 dòng LX02 và tra cứu đồng thời',async()=>{
+  await t.test('V3.6 · 150.000 dòng LX02 và tra cứu đồng thời',async()=>{
     db.exec(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<150000)
       INSERT INTO stock(material,bin,qty,uom,descr)
       SELECT 'PERF-'||i,'0101-TEST',i,'EA',CASE WHEN i=1 THEN 'Vòng bi' ELSE 'Mẫu' END FROM seq`);
@@ -825,7 +822,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     console.log('150k / 4 clients (ms)',Date.now()-start);
     assert.equal(status(await keeper.request('/api/stock?view=lookup&sap=PERF-&name=V%C3%92NG'),200).sum.n,1);
   });
-  if(rustBin)await t.test('V3.4 · 10.000 yêu cầu, 20 lượt đọc đồng thời',async()=>{
+  await t.test('V3.4 · 10.000 yêu cầu, 20 lượt đọc đồng thời',async()=>{
     db.exec(`WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<10000)
       INSERT INTO material_requests(owner,material,bin,uom,qty,created,search_text)
       SELECT 'load','LOAD-'||i,'0201-TEST','EA',1,'2026-01-01','load' FROM seq`);
@@ -838,5 +835,83 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     }
     console.log('V3.4 · 20 reads (ms)',Date.now()-start);
     assert.equal(status(await scoped.request('/api/requests/list?sap=LOAD-&page=1'),200).total,0);
+  });
+  await t.test('V3.7.4 · Duyệt trước khi xác nhận transfer và xử lý phiếu kẹt V3.7.3',async()=>{
+    const route='/api/requests';
+    const item={material:'V374-T',bin:'0101-A',uom:'EA',qty:1,request_type:'receive'};
+    db.prepare("INSERT INTO stock(material,bin,uom,qty) VALUES(?,?,?,10)").run(item.material,item.bin,item.uom);
+    const act=(who,id,revision,action)=>post(who,route,{id,revision,action});
+    const {id}=status(await post(scoped,route,{...item,action:'create'}),200);
+    status(await act(scoped,id,1,'transfer_on'),200);
+    status(await act(keeper,id,2,'verify_transfer'),409);
+    status(await act(keeper,id,2,'confirm'),200);
+    status(await act(keeper,id,3,'verify_transfer'),200);
+    status(await act(keeper,id,4,'confirm'),409);
+    const old=status(await post(scoped,route+'/cart',{client_id:'1'.repeat(32),items:[item],note:''}),200);
+    const legacy=status(await post(scoped,route,{...item,action:'create'}),200);
+    for(const key of [old.id,legacy.id]){
+      status(await act(scoped,key,1,'transfer_on'),200);
+      db.prepare("UPDATE material_requests SET transfer_verified_by='keeper',revision=3 WHERE id=?").run(key);
+    }
+    status(await act(keeper,legacy.id,2,'confirm'),409);
+    status(await act(keeper,legacy.id,3,'confirm'),200);
+    status(await post(keeper,route+'/confirm-cart',{cart:old.id,pending:[[old.id,3]]}),200);
+    for(const key of [old.id,legacy.id]){
+      const [line]=status(await scoped.request(route+'?id='+key+'&status=confirmed'),200);
+      assert.equal(line.transfer_verified_by,'keeper');
+      assert.equal(line.revision,4);
+      status(await act(keeper,key,4,'confirm'),409);
+    }
+  });
+  async function cartOwner(id){
+    const account=client();
+    status(await post(admin,'/api/users',{id,role:'viewer',scope:'0201',password:passwd}),200);
+    status(await login(account,id,passwd),200);
+    status(await post(account,'/api/password',{old:passwd,new:changed}),200);
+    return account;
+  }
+  await t.test('V3.7.4 · Tổng theo Bin không phụ thuộc lô, kiểm tra lại khi tồn thay đổi',async()=>{
+    const viewer=await cartOwner('lots374');
+    const route='/api/requests/cart',bin='0201-X',material='V374-L';
+    const add=db.prepare("INSERT INTO stock(material,bin,uom,qty,batch) VALUES(?,?,?,?,?)");
+    const item={material,bin,uom:'EA',qty:5,request_type:'receive'};
+    const send=(key,qty,extras={})=>post(viewer,route,{client_id:key.repeat(32),items:[{...item,qty}],note:'',...extras});
+    add.run(material,bin,'KG',20,'A');
+    add.run(material,'0201-Y','EA',30,'B');
+    for(const [key,a,b] of [['2',0,10],['3',10,0]]){
+      db.prepare("DELETE FROM stock WHERE material=? AND bin=? AND uom='EA'").run(material,bin);
+      add.run(material,bin,'EA',a,a?'X':'Y');
+      add.run(material,bin,'EA',b,b?'X':'Y');
+      const lookup=status(await viewer.request('/api/stock?view=lookup&sap='+material+'&bin='+bin+'&qty=positive'),200);
+      assert.equal(lookup.rows.find(r=>r.uom==='EA').bin_qty,10);
+      assert.equal(lookup.rows.find(r=>r.uom==='KG').bin_qty,20);
+      assert.ok(status(await send(key,5),200).id);
+      assert.deepEqual(status(await send('4',11),200).stock,[10]);
+    }
+    assert.deepEqual(status(await send('4',11,{accept_over:true,balances:[12]}),200).stock,[10]);
+    assert.ok(status(await send('4',11,{accept_over:true,balances:[10]}),200).id);
+  });
+  await t.test('V3.7.4 · Giữ mã giỏ khi xóa dòng đầu, không báo gửi thành công cho giỏ đã xóa',async()=>{
+    const route='/api/requests';
+    const viewer=await cartOwner('slip374');
+    const items=['V374-A','V374-B'].map(material=>({material,bin:'0201-Z',uom:'EA',qty:1,request_type:'receive'}));
+    for(const r of items)db.prepare("INSERT INTO stock(material,bin,uom,qty) VALUES(?,?,?,5)").run(r.material,r.bin,r.uom);
+    const send=()=>post(viewer,route+'/cart',{client_id:'5'.repeat(32),items,note:''});
+    const {id}=status(await send(),200);
+    assert.equal(status(await send(),200).replayed,true);
+    const slip=(who,key)=>who.request(route+'/slip?id='+key);
+    const before=status(await slip(viewer,'G'+id),200);
+    status(await post(viewer,route,{action:'delete',id,revision:1}),200);
+    for(const key of [id,'G'+id,before.rows[1].id]){
+      const after=status(await slip(viewer,key),200);
+      assert.deepEqual(after.qr,before.qr);
+      assert.deepEqual(after.rows.map(r=>r.material),['V374-B']);
+      status(await slip(scoped,key),404);
+    }
+    status(await send(),409);
+    status(await post(keeper,route,{action:'delete',id:before.rows[1].id,revision:1,reason:'Kiểm tra'}),200);
+    status(await send(),409);
+    assert.equal(status(await slip(viewer,'G'+id),200).rows[0].delete_reason,'Kiểm tra');
+    assert.equal(status(await viewer.request(route+'?id=G'+id+'&status=pending'),200).length,0);
   });
 });

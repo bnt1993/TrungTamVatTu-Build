@@ -318,7 +318,7 @@ function inventoryOperations(){
   };
   const slip=$('slip-dialog');
   let slipId,version=0,documentData,slipRefresh;
-  const pendingRows=d=>d.rows.filter(r=>requestState(r)==='pending').map(r=>[r.id,r.revision]);
+  const pendingRows=d=>d.rows.filter(r=>requestState(r)==='pending'&&!r.transfer_verified_by).map(r=>[r.id,r.revision]);
   function slipButton(row){
     return enabled()?'<button type="button" class="slip-link" title="Xem và in phiếu QR" data-slip="'+row.id+'">'+esc(row.id)+(row.cart_id?'<small>G'+row.cart_id+'</small>':'')+'</button>':esc(row.id);
   }
@@ -330,6 +330,7 @@ function inventoryOperations(){
       (d.partial?'<b>Chỉ hiển thị các Bin được cấp quyền</b>':'')+(sharedNote?'<p class="slip-note">Ghi chú · '+esc(sharedNote)+'</p>':'')+'</div><canvas aria-label="Mã QR của phiếu"></canvas></div>'+
       '<div class="slip-table"><table><thead><tr><th>Mã SAP</th><th>Bin</th><th>Số lượng</th><th>Loại</th><th>Trạng thái</th></tr></thead><tbody>'+
       d.rows.map(r=>'<tr><td>'+esc(r.material)+'</td><td>'+esc(r.bin)+'</td><td>'+num(r.qty)+' '+esc(r.uom)+'</td><td>'+(r.request_type==='loan'?'Mượn':'Nhận')+'</td><td>'+esc(requestLabels[requestState(r)])+'</td></tr>'+
+      (r.deleted_by?'<tr><td colspan="5" class="slip-note">Lý do xóa · '+esc(r.delete_reason)+'</td></tr>':'')+
       (!sharedNote&&r.note?'<tr><td colspan="5" class="slip-note">'+esc(r.note)+'</td></tr>':'')).join('')+
       '</tbody></table></div><div class="signatures"><span>Người nhận</span><span>Thủ kho</span></div>';
     const canvas=slip.querySelector('canvas'),ctx=canvas.getContext('2d');

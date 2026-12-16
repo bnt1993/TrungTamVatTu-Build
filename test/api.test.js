@@ -277,6 +277,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.equal(full.groups.find(x=>x.kind==='out').qty,16);
     assert.equal(full.repairs[1].equipment,'00010001');
     const range=status(await admin.request('/api/usage/material?material=000123&from=2026-11-03&movement=201'),200);
+    if(rustBin){assert.ok(full.forecast.units.length);assert.deepEqual(range.forecast,full.forecast);}
     assert.equal(range.historyPage.total,2);assert.equal(range.counts.in,0);assert.equal(range.machineCount,2);
     status(await admin.request('/api/usage/material?material=000123&from=2026-02-30'),400);
     const restricted=status(await scoped.request('/api/usage/material?material=000123'),200);
@@ -377,7 +378,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await confirm(keeper,pending.slice(1)),409);
     status(await confirm(keeper,pending),200);
     status(await confirm(keeper,pending),409);
-    for(const [key,revision] of pending)status(await post(keeper,'/api/requests',{action:'delete',id:key,revision:revision+1}),200);
+    for(const [key,revision] of pending)status(await post(keeper,'/api/requests',{action:'delete',id:key,revision:revision+1,reason:'Đã đối chiếu phiếu'}),200);
     db.prepare("DELETE FROM stock WHERE material IN ('CART-TEST','CART-TEST2')").run();
     const ping=status(await post(scoped,'/api/presence',{}),200);
     status(await scoped.request('/api/online'),403);
@@ -400,7 +401,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.notEqual(another.id,id);
     for(const key of [id,another.id]){
       const {revision}=db.prepare('SELECT revision FROM material_requests WHERE id=?').get(key);
-      status(await post(scoped,'/api/requests',{action:'delete',id:key,revision}),200);
+      status(await post(scoped,'/api/requests',{action:'delete',id:key,revision,reason:'Thử gửi lại'}),200);
     }
     status(await create(),409);
   });
@@ -469,9 +470,20 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const log=status(await admin.request('/api/request-events?id='+request.id),200);
     assert.equal(log.length,5);
     assert.equal(JSON.parse(log[0].previous).qty,4);
-    assert.equal(log[0].current,null);
+    assert.equal(JSON.parse(log[0].current).status,'Đã xóa');
+    assert.equal(log[0].reason,'Đã đối chiếu thực tế');
     status(await viewer.request('/api/request-events'),403);
-    assert.equal(status(await viewer.request('/api/requests'),200).length,0);
+    const [deleted]=status(await viewer.request('/api/requests?status=deleted'),200);
+    assert.equal(deleted.delete_reason,log[0].reason);
+    assert.equal(deleted.deleted_by,'keeper');
+    assert.ok(deleted.deleted_at);
+    assert.equal(deleted.revision,request.revision+1);
+    assert.equal(status(await viewer.request('/api/requests?status=pending&id='+request.id),200).length,0);
+    assert.ok(!status(await keeper.request('/api/requests/inbox'),200).some(r=>r.id===request.id));
+    request.revision++;
+    status(await action(viewer,'edit'),409);
+    status(await action(keeper,'confirm'),409);
+    status(await action(keeper,'delete'),409);
   });
   if(rustBin)await t.test('V3.6 · chủ phiếu đặt transfer, kho xác nhận riêng, nhận luôn và quyền đọc',async()=>{
     const route='/api/requests';
@@ -491,6 +503,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     await act(viewer,'verify_transfer',403);
     await act(scoped,'verify_transfer',404);
     await act(keeper,'verify_transfer');
+    for(const op of ['edit','confirm','return','verify_transfer'])await act(keeper,op,409);
     await act(keeper,'cancel',409);
     await act(viewer,'receive_loan');
     const [owned]=status(await viewer.request(route),200);
@@ -657,6 +670,31 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await op(viewer,'transfer_off'),200);
     assert.deepEqual(status(await keeper.request('/api/requests/list?type=loan&transfer=done'),200),[]);
     assert.equal(status(await keeper.request('/api/requests/list?type=loan&transfer=pending'),200)[0].id,loan.id);
+  });
+  if(rustBin)await t.test('Xóa sau xác nhận transfer yêu cầu lý do, giữ lịch sử và Excel',async()=>{
+    const route='/api/requests';
+    const {id}=status(await post(viewer,route,{action:'create',material:'200',bin:'0201-B',uom:'KG',qty:2,note:'Ghi chú gốc'}),200);
+    const act=(c,action,revision,reason)=>post(c,route,{id,revision,action,reason,qty:7});
+    status(await act(keeper,'confirm',1),200);
+    status(await act(viewer,'transfer_on',2),200);
+    status(await act(keeper,'verify_transfer',3),200);
+    status(await act(keeper,'edit',4),409);
+    const why='Nhập trùng mã SAP';
+    for(const reason of [undefined,'   ','x'.repeat(501)])status(await act(keeper,'delete',4,reason),400);
+    status(await act(scoped,'delete',4,why),409);
+    status(await act(keeper,'delete',3,why),409);
+    status(await act(keeper,'delete',4,'  '+why+'  '),200);
+    status(await act(viewer,'transfer_off',5),409);
+    const query='?status=deleted&id='+id;
+    const [line]=status(await viewer.request(route+query),200);
+    assert.equal(line.qty,2);assert.equal(line.note,'Ghi chú gốc');
+    assert.equal(line.delete_reason,why);assert.equal(line.transfer_verified_by,'keeper');
+    assert.equal(status(await viewer.request(route+'?status=confirmed&id='+id),200).length,0);
+    assert.equal(status(await viewer.request(route+'/slip?id='+id),200).rows[0].delete_reason,why);
+    const workbook=XLSX.read(status(await viewer.request(route+'.xlsx'+query),200),{type:'buffer'});
+    const [entry]=XLSX.utils.sheet_to_json(workbook.Sheets['Yêu cầu']);
+    assert.equal(entry['Trạng thái'],'Đã xóa');
+    assert.equal(entry['Lý do xóa'],why);
   });
   if(rustBin)await t.test('Trạng thái thư mục ảnh theo quyền và nguồn ảnh máy chính',async()=>{
     assert.equal(status(await admin.request('/api/storage'),200).database,process.env.DB_FILE);

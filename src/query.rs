@@ -116,6 +116,32 @@ pub fn movement_dates(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
          FROM usage_history h {filter} AND h.movement IN ('101','201')"
     ),&args)
 }
+// One calendar year ending today in Vietnam, independent of the table filters.
+// Reuse the movement visibility rules; never divide stock by a different unit.
+fn usage_forecast(db:&Connection,mat:&str,scope:&str,today:chrono::NaiveDate)->Result<Value>{
+    let previous=today.checked_sub_months(chrono::Months::new(12)).unwrap();
+    let start=previous.succ_opt().unwrap();
+    let days=(today-previous).num_days();
+    let (history,mut args)=history_filter(scope,mat,&Q::new(),false)?;
+    let (stock,scope_args)=scope_sql(scope,"s");
+    args.extend([json!(start.to_string()),json!(today.to_string()),json!(mat)]);
+    args.extend(scope_args);
+    args.push(json!(days));
+    let units=rows(db,&format!("WITH movements AS (
+        SELECT UPPER(TRIM(h.uom)) unit, SUM(ABS(h.qty)) used
+        FROM usage_history h {history} AND h.movement='201' AND h.posting BETWEEN ? AND ?
+        GROUP BY 1
+    ), balances AS (
+        SELECT UPPER(TRIM(COALESCE(s.uom,''))) unit, SUM(s.qty) available
+        FROM stock s WHERE s.material=? AND {stock} GROUP BY 1
+    ), units AS (SELECT unit FROM movements UNION SELECT unit FROM balances)
+    SELECT unit AS uom, COALESCE(used,0) / 12.0 AS monthly, available AS stock,
+        CASE WHEN used>0 AND available IS NOT NULL AND unit<>''
+            THEN MAX(available,0) * 1.0 * ? / used END AS days
+    FROM units LEFT JOIN movements USING(unit) LEFT JOIN balances USING(unit) ORDER BY unit"),&args)?;
+    Ok(json!({"from":start.to_string(),"to":today.to_string(),"units":units}))
+}
+
 pub fn usage(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
     let mat=q(qv,"material").trim();allowed(db,mat,scope)?;
     let(w,a)=history_filter(scope,mat,qv,false)?;let(w2,a2)=history_filter(scope,mat,qv,true)?;
@@ -127,10 +153,44 @@ pub fn usage(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
     let(s,a)=machine_access(scope,"r");let w=format!("WHERE r.material=? AND {s}");let mut b=vec![json!(mat)];b.extend(a);
     let stat=one(db,&format!("SELECT COUNT(*) n,COUNT(DISTINCT equipment) machines FROM repair_usage r {w}"),&b)?;let rp=page(n(&stat,"n"),size,q(qv,"repairPage"));
     b.extend([json!(size),json!((n(&rp,"page")-1)*size)]);let repairs=rows(db,&format!("SELECT {} FROM repair_usage r {w} ORDER BY r.closed DESC,r.equipment,r.repair LIMIT ? OFFSET ?",MACHINES[1..].iter().map(|s|format!("r.{s}")).collect::<Vec<_>>().join(",")),&b)?;
-    Ok(json!({"material":mat,"counts":counts,"groups":groups,"history":history,"historyPage":pg,"repairs":repairs,"repairPage":rp,"machineCount":stat["machines"],"scopeRestricted":!scope.is_empty()}))
+    let today=(chrono::Utc::now()+chrono::Duration::hours(7)).date_naive();
+    let forecast=usage_forecast(db,mat,scope,today)?;
+    Ok(json!({"material":mat,"forecast":forecast,"counts":counts,"groups":groups,"history":history,"historyPage":pg,"repairs":repairs,"repairPage":rp,"machineCount":stat["machines"],"scopeRestricted":!scope.is_empty()}))
 }
 pub fn history_export(db:&Connection,qv:&Q,scope:&str)->Result<Vec<Vec<Value>>>{
     let mat=q(qv,"material").trim();allowed(db,mat,scope)?;let(w,a)=history_filter(scope,mat,qv,true)?;
     if count(db,&format!("SELECT COUNT(*) n FROM usage_history h {w}"),&a)?>MAX_ROWS as i64{return Err(Error::new(413,"Tối đa 150.000 dòng mỗi lần xuất Excel."))}
     Ok(rows(db,&format!("SELECT * FROM usage_history h {w} ORDER BY posting DESC,doc DESC,item"),&a)?.iter().map(|r|vec![r["material"].clone(),r["posting"].clone(),json!(match text(r,"movement").as_str(){"101"=>"Nhập","201"=>"Xuất",_=>"Khác"}),r["movement"].clone(),r["qty"].clone(),r["uom"].clone(),r["plant"].clone(),r["sloc"].clone(),r["cost"].clone(),r["doc"].clone(),r["item"].clone(),r["po"].clone(),r["order_no"].clone(),r["text"].clone()]).collect())
+}
+
+#[test]
+fn forecast_uses_rolling_year_matching_units_and_visible_stock(){
+    let db=Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.execute_batch("INSERT INTO stock(material,plant,sloc,bin,qty,uom) VALUES
+        ('M','P','1','A1',10,'EA'),('M','P','1','A2',5,'EA'),
+        ('M','P','2','B1',45,'EA'),('M','P','1','A3',2,'KG');").unwrap();
+    for (id,location,day,movement,qty) in [
+        ("start","1","2023-03-01","201",-100),
+        ("end","1","2024-02-29","201",20),
+        ("early","1","2023-02-28","201",50),
+        ("late","1","2024-03-01","201",40),
+        ("in","1","2024-01-20","101",70),
+        ("outside","2","2024-01-15","201",120),
+    ]{
+        db.execute("INSERT INTO usage_history VALUES(?,'M','P',?,'doc','1','2024',?,?,'',?,'EA','','','','')",
+            rusqlite::params![id,location,day,movement,qty]).unwrap();
+    }
+    let today=chrono::NaiveDate::from_ymd_opt(2024,2,29).unwrap();
+    let local=usage_forecast(&db,"M","A",today).unwrap();
+    assert_eq!(local["from"],"2023-03-01");
+    let units=&local["units"];
+    assert_eq!(units[0]["uom"],"EA");
+    assert_eq!(units[0]["monthly"],10.0);
+    assert_eq!(units[0]["stock"],15.0);
+    assert_eq!(units[0]["days"],45.75);
+    assert_eq!(units[1]["monthly"],0.0);
+    assert!(units[1]["days"].is_null());
+    let all=usage_forecast(&db,"M","",today).unwrap();
+    assert_eq!(all["units"][0]["days"],91.5);
 }

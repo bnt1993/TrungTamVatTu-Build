@@ -151,6 +151,47 @@ internal sealed partial class InventoryWindow : Form
     RequestPreview? preview;
     readonly System.Windows.Forms.Timer checkInbox = new() { Interval = 10000 };
     bool checkingInbox;
+    int playingChime;
+
+    // WebView2 can suspend Web Audio when minimized. Play the same four
+    // notes on a worker thread and keep the stream alive through playback.
+    void PlayRequestChime()
+    {
+        if (Interlocked.Exchange(ref playingChime, 1) != 0) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                const int rate = 22050, samples = rate * 2, bytes = samples * 2;
+                using var stream = new MemoryStream(44 + bytes);
+                using var wav = new BinaryWriter(stream, Encoding.ASCII, true);
+                wav.Write("RIFF"u8); wav.Write(36 + bytes); wav.Write("WAVEfmt "u8);
+                wav.Write(16); wav.Write((short)1); wav.Write((short)1);
+                wav.Write(rate); wav.Write(rate * 2); wav.Write((short)2); wav.Write((short)16);
+                wav.Write("data"u8); wav.Write(bytes);
+                var pcm = new short[samples];
+                foreach (var (offset, hz) in new[] { (0.0, 659), (0.4, 880), (1.1, 659), (1.5, 988) })
+                {
+                    for (int i = 0; i < rate * 0.39; i++)
+                    {
+                        double t = (double)i / rate;
+                        double envelope = Math.Min(1, t / 0.018) * Math.Min(1, (0.39 - t) / 0.17);
+                        pcm[(int)(offset * rate) + i] = (short)(19000 * envelope * Math.Sin(2 * Math.PI * hz * t));
+                    }
+                }
+                foreach (short sample in pcm) wav.Write(sample);
+                wav.Flush();
+                stream.Position = 0;
+                using var player = new System.Media.SoundPlayer(stream);
+                player.PlaySync();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or TimeoutException or System.ComponentModel.Win32Exception)
+            {
+                System.Media.SystemSounds.Exclamation.Play();
+            }
+            finally { Interlocked.Exchange(ref playingChime, 0); }
+        });
+    }
 
     void ConnectInbox(CoreWebView2 core, Uri serverUrl, bool local)
     {
@@ -192,7 +233,7 @@ internal sealed partial class InventoryWindow : Form
                     new[] { new[] { "—", message[12..], "—", "—", "—" } });
             }
             if (queue?.items == null || queue.items.Length > 10 || queue.items.Any(row => row == null || row.Length != 5)) return;
-            if (fresh) System.Media.SystemSounds.Exclamation.Play();
+            if (fresh) PlayRequestChime();
             if (Visible && WindowState != FormWindowState.Minimized && ContainsFocus) return;
             preview.Present(queue, fresh);
         };
@@ -273,7 +314,7 @@ internal sealed partial class InventoryWindow : Form
         test = smoke;
         Result = test ? 1 : 0;
         config = Path.Combine(home, "connection.txt");
-        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.2";
+        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.3";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize = new Size(740, 540);
         Size = new Size(1280, 840);
@@ -309,7 +350,7 @@ internal sealed partial class InventoryWindow : Form
     {
         using var box = new Form
         {
-            Text = "Kết nối kho vật tư · V3.7.2", Font = new Font("Segoe UI", 10),
+            Text = "Kết nối kho vật tư · V3.7.3", Font = new Font("Segoe UI", 10),
             ClientSize = new Size(568, 534), AutoScroll = true, StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
         };
@@ -461,7 +502,7 @@ internal sealed partial class InventoryWindow : Form
                     throw new IOException("Missing automatic backups");
             }
             var core = view.CoreWebView2;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.2';");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.3';");
             if (local) await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryPhotoPicker=true;window.inventoryDataPicker=true;");
             if (!local)
             {
@@ -470,7 +511,7 @@ internal sealed partial class InventoryWindow : Form
                 try
                 {
                     using var info = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync(new Uri(url, "/health")));
-                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.2")
+                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.3")
                         Text += " · Máy chủ khác phiên bản, hãy cập nhật";
                 }
                 catch (Exception) { Text += " · Chưa xác định được phiên bản máy chủ"; }

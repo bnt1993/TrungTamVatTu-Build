@@ -99,7 +99,7 @@ internal sealed partial class InventoryWindow
         try
         {
             using var http=new HttpClient {Timeout=TimeSpan.FromSeconds(12)};
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("LX02-Inventory/3.7.2");
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("LX02-Inventory/3.7.3");
             using var response=await http.GetAsync(api);
             if(!response.IsSuccessStatusCode)throw new IOException();
             using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync());

@@ -116,7 +116,8 @@ fn shift_boundaries_vietnam(){
     }
 }
 fn request_status(request:&Value)->&'static str{
-    if !request["cancelled_by"].is_null(){"Đã hủy"}
+    if !request["deleted_by"].is_null(){"Đã xóa"}
+    else if !request["cancelled_by"].is_null(){"Đã hủy"}
     else if !request["returned_by"].is_null(){"Đã hoàn trả"}
     else if request["confirmed_by"].is_null(){"Chờ xác nhận"}
     else if request["request_type"]=="loan"{"Đang mượn"}
@@ -149,7 +150,7 @@ fn requester_label_keeps_id(){
     assert_eq!(requester_label("viewer","viewer"),"viewer");
 }
 fn index_request(db:&Connection,row:&Value)->Result<()>{
-    let key=["id","owner","owner_label","material","bin","uom","note"].map(|k|text(row,k)).join(" ").to_lowercase();
+    let key=["id","owner","owner_label","material","bin","uom","note","delete_reason"].map(|k|text(row,k)).join(" ").to_lowercase();
     db.execute("UPDATE material_requests SET search_text=? WHERE id=?",rusqlite::params![key,n(row,"id")])?;
     Ok(())
 }
@@ -187,7 +188,10 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
             }else{
                 ("owner=?".to_owned(),vec![u["id"].clone()])
             };
-            filter.push_str(match q(qv,"status"){
+            let status=q(qv,"status");
+            if !status.is_empty() && status!="deleted"{filter.push_str(" AND deleted_by IS NULL");}
+            filter.push_str(match status{
+                "deleted"=>" AND deleted_by IS NOT NULL",
                 ""=>"",
                 "pending"=>" AND confirmed_by IS NULL AND cancelled_by IS NULL",
                 "confirmed"=>" AND request_type='receive' AND confirmed_by IS NOT NULL AND cancelled_by IS NULL",
@@ -238,8 +242,9 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                     r["returned_by"].clone(),r["returned_at"].clone(),
                     json!(if n(r,"transferred")==1{"Đã transfer"}else{"Chưa transfer"}),
                     r["transfer_changed_by"].clone(),r["transfer_changed_at"].clone(),r["transfer_verified_by"].clone(),r["transfer_verified_at"].clone(),
+                    r["delete_reason"].clone(),r["deleted_by"].clone(),r["deleted_at"].clone(),
                 ]).collect::<Vec<_>>();
-                return xlsx(name,&["Ca","ID","Ngày tạo (UTC)","Người yêu cầu","Mã SAP","Bin","Số lượng","ĐVT","Trạng thái","Loại yêu cầu","Ghi chú","Người nhận trả","Hoàn trả (UTC)","Transfer","Người cập nhật transfer","Cập nhật transfer (UTC)","Xác nhận transfer bởi","Ngày xác nhận transfer (UTC)"],&values,"Yêu cầu")
+                return xlsx(name,&["Ca","ID","Ngày tạo (UTC)","Người yêu cầu","Mã SAP","Bin","Số lượng","ĐVT","Trạng thái","Loại yêu cầu","Ghi chú","Người nhận trả","Hoàn trả (UTC)","Transfer","Người cập nhật transfer","Cập nhật transfer (UTC)","Xác nhận transfer bởi","Ngày xác nhận transfer (UTC)","Lý do xóa","Người xóa","Ngày xóa (UTC)"],&values,"Yêu cầu")
             }
             reply(json!(list))
         },
@@ -247,14 +252,14 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
             guard(&["keeper"])?;
             let (filter,args)=scope_sql(&scope,"");
             if q(qv,"summary")=="1" {
-                let pending=format!("confirmed_by IS NULL AND cancelled_by IS NULL AND {filter}");
+                let pending=format!("confirmed_by IS NULL AND cancelled_by IS NULL AND deleted_by IS NULL AND {filter}");
                 let mut summary=one(db,&format!("SELECT COUNT(*) total,COALESCE(MAX(id),0) latest,owner_label FROM material_requests WHERE {pending}"),&args)?;
                 let since=q(qv,"since").parse::<i64>().unwrap_or(0).max(0);
                 summary["unread"]=json!(count(db,&format!("SELECT COUNT(*) n FROM material_requests WHERE {pending} AND id>{since}"),&args)?);
                 summary["requests"]=json!(rows(db,&format!("SELECT id,created,owner_label,material,qty,uom,bin FROM material_requests WHERE {pending} ORDER BY id DESC LIMIT 10"),&args)?);
                 return reply(summary)
             }
-            reply(json!(rows(db,&format!("SELECT * FROM material_requests WHERE confirmed_by IS NULL AND cancelled_by IS NULL AND {filter} ORDER BY id DESC"),&args)?))
+            reply(json!(rows(db,&format!("SELECT * FROM material_requests WHERE confirmed_by IS NULL AND cancelled_by IS NULL AND deleted_by IS NULL AND {filter} ORDER BY id DESC"),&args)?))
         },
         "/api/storage"=>{
             guard(&["admin"])?;
@@ -308,6 +313,14 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
     };
     let keeper=user["role"]=="keeper";
     let confirmed=!before["confirmed_by"].is_null();
+    let verified=!before["transfer_verified_by"].is_null();
+    if !before["deleted_by"].is_null(){
+        return Err(Error::new(409,"Yêu cầu không còn khả dụng. Hãy tải lại."))
+    }
+    if keeper && verified && action!=Some("delete") && in_scope(&text(&before,"bin"),&scope){
+        return Err(Error::new(409,"Kho đã xác nhận transfer. Chỉ có thể xóa kèm lý do."))
+    }
+    let mut reason="";
     let mut receipt=None;
     let changed=match action {
         Some("create")=>{
@@ -332,7 +345,8 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
                         return Err(Error::new(409,"Phiếu đã được ghi với nội dung khác. Hãy kiểm tra lịch sử yêu cầu."))
                     }
                     let key=n(&prior,"request_id");
-                    if snapshot(key)?.is_null(){
+                    let prior_row=snapshot(key)?;
+                    if prior_row.is_null() || !prior_row["deleted_by"].is_null(){
                         return Err(Error::new(409,"Phiếu đã được tạo rồi xóa. Hãy kiểm tra lịch sử trước khi lập phiếu mới."))
                     }
                     return Ok(json!({"ok":true,"id":key,"replayed":true}))
@@ -350,8 +364,8 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
                 return Err(Error::new(409,"Yêu cầu hoặc vật tư đã thay đổi. Hãy tải lại."))
             }
             check_revision()?;
-            if !confirmed && n(&before,"transferred")==1{return Err(Error::new(409,"Hãy hoàn tác transfer trước khi sửa hoặc xóa."))}
-            if n(&before,"transferred")==1 && action=="delete"{return Err(Error::new(409,"Chủ phiếu cần hoàn tác transfer trước khi xóa."))}
+            if !verified && !confirmed && n(&before,"transferred")==1{return Err(Error::new(409,"Hãy hoàn tác transfer trước khi sửa hoặc xóa."))}
+            if !verified && n(&before,"transferred")==1 && action=="delete"{return Err(Error::new(409,"Chủ phiếu cần hoàn tác transfer trước khi xóa."))}
             if action=="edit" {
                 let (kind,note)=request_fields(body)?;
                 if !before["returned_by"].is_null() && kind==Some("receive"){
@@ -359,6 +373,12 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
                 }
                 tx.execute("UPDATE material_requests SET qty=?,transfer_verified_by=NULL,transfer_verified_at=NULL,request_type=COALESCE(?,request_type),note=COALESCE(?,note) WHERE id=? AND cancelled_by IS NULL",
                     rusqlite::params![quantity()?,kind,note,id])?
+            }else if manages_bin{
+                reason=body["reason"].as_str().map(str::trim)
+                    .filter(|v|!v.is_empty() && v.chars().count()<=500 && !v.contains('\0'))
+                    .ok_or_else(||Error::bad("Nhập lý do xóa từ 1 đến 500 ký tự."))?;
+                tx.execute("UPDATE material_requests SET deleted_by=?,deleted_at=?,delete_reason=? WHERE id=? AND cancelled_by IS NULL AND deleted_by IS NULL",
+                    rusqlite::params![owner,now(),reason,id])?
             }else{
                 tx.execute("DELETE FROM material_requests WHERE id=? AND cancelled_by IS NULL",[id])?
             }
@@ -399,7 +419,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
         tx.execute("INSERT INTO request_receipts(owner,client_id,payload_hash,request_id) VALUES(?,?,?,?)",
             rusqlite::params![owner,client_id,hash,key])?;
     }
-    if !before.is_null() && action!=Some("delete"){
+    if !before.is_null() && (keeper || action!=Some("delete")){
         tx.execute("UPDATE material_requests SET revision=revision+1 WHERE id=?",[key])?;
     }
     let after=snapshot(key)?;
@@ -413,7 +433,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
     };
     let detail=|r:&Value|if r.is_null(){None}else{Some(json!({"qty":r["qty"],"type":r["request_type"],"note":r["note"],"transfer":r["transferred"],"verified_by":r["transfer_verified_by"],"status":request_status(r),"revision":r["revision"],"owner":r["owner_label"],"material":r["material"],"bin":r["bin"],"unit":r["uom"]}).to_string())};
     tx.execute("INSERT INTO request_events(request_id,actor,operation,at,previous,current,reason) VALUES(?,?,?,?,?,?,?)",
-        rusqlite::params![key,owner,label,now(),detail(&before),detail(&after),""])?;
+        rusqlite::params![key,owner,label,now(),detail(&before),detail(&after),reason])?;
     audit(tx,&owner,&format!("{label} yêu cầu"),&format!("#{key} · {} · {bin} · {} → {} {}",text(row,"material"),text(&before,"qty"),text(&after,"qty"),text(row,"uom")))?;
     events.push((bin,text(row,"owner")));
     Ok(json!({"ok":true,"id":key}))

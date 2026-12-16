@@ -419,13 +419,8 @@ $('rows').onclick=e=>{
 $('rows').ondblclick=e=>{
   const tr=e.target.closest('tr[data-index]');
   if(!tr)return;
-  const index=Number(tr.dataset.index),row=rows[index];
-  if(!row)return;
-  if(e.target.closest('.sap-cell')){
-    if(me?.material_requests)quantityDialog(row,false);
-    return;
-  }
-  if(!e.target.closest('button'))openDetail(index);
+  const row=rows[Number(tr.dataset.index)];
+  if(row&&me?.material_requests&&e.target.closest('.sap-cell'))quantityDialog(row,false);
 };
 let copyTimer;
 async function copy(v,fromMenu=false){
@@ -696,6 +691,23 @@ function usagePaginator(prefix,p){
 function qtyGroups(groups,kind){
   const values=groups.filter(r=>r.kind===kind).map(r=>num(r.qty)+' '+r.uom);return values.length?'SL: '+values.join(' · '):'Không có số lượng';
 }
+function renderForecast(forecast){
+  const units=forecast?.units||[];
+  const fmt=n=>n>0&&n<0.01?'< 0,01':n.toLocaleString('vi-VN',{maximumFractionDigits:2});
+  const label=r=>r.uom||'Chưa rõ ĐVT';
+  $('usage-average').textContent=units.map(r=>fmt(r.monthly)+' '+label(r)).join(' · ')||'—';
+  $('usage-period').textContent=forecast?
+    'Tổng xuất 201 ÷ 12 tháng · '+dateVN(forecast.from)+' – '+dateVN(forecast.to)+' · Không theo bộ lọc':
+    'Chưa có dữ liệu 12 tháng';
+  $('usage-days').textContent=units.map(r=>{
+    const value=r.days==null?'—':r.days>0&&r.days<0.1?'< 0,1 ngày':r.days.toLocaleString('vi-VN',{maximumFractionDigits:1})+' ngày';
+    return units.length>1?label(r)+' · '+value:value;
+  }).join('   /   ')||'—';
+  $('usage-balance').textContent=units.map(r=>{
+    const stock=r.stock==null?'Thiếu tồn kho':('Tồn '+fmt(r.stock));
+    return stock+' '+label(r)+(!r.monthly?' (chưa có lượng xuất 201)':'');
+  }).join(' · ')||'Chưa có tồn kho và số liệu xuất 201';
+}
 async function loadUsage(){
   if(!me||!usageParams?.material)return;
   if(usageParams.from&&usageParams.to&&usageParams.from>usageParams.to){message('usage-msg','Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.');return;}
@@ -711,6 +723,7 @@ async function loadUsage(){
     $('usage-scope').hidden=!d.scopeRestricted;
     $('usage-scope').textContent='Hai báo cáo không có bin. Tài khoản giới hạn khu vực chỉ thấy giao dịch khớp nhà máy/kho trong phạm vi hiện tại không bị giao thoa; BM No chỉ hiện khi mã vật tư không có tồn ở bin ngoài quyền. Không thể xác định bin lịch sử từ báo cáo này.';
     for(const [k,v] of [['in',d.counts.in],['out',d.counts.out],['other',d.counts.other],['machines',d.machineCount]])$('usage-'+k).textContent=num(v);
+    renderForecast(d.forecast);
     $('usage-in-qty').textContent=qtyGroups(d.groups,'in');$('usage-out-qty').textContent=qtyGroups(d.groups,'out');
     $('usage-history-caption').textContent='Mã SAP: '+d.material+' · Số lượng giữ nguyên dấu trong file SAP; tổng Nhập/Xuất dùng trị tuyệt đối, tách theo ĐVT.';
     $('usage-history-rows').innerHTML=d.history.map(r=>'<tr><td>'+esc(dateVN(r.posting))+'</td><td><span class="movement '+moveKind(r.movement)+'">'+esc(moveLabel(r.movement))+'</span></td><td class="num">'+num(r.qty)+'</td><td>'+esc(r.uom||'—')+'</td><td>'+esc(r.plant||'—')+'</td><td>'+esc(r.sloc||'—')+'</td><td>'+esc(r.cost||'—')+'</td><td class="code">'+esc(r.doc)+' / '+esc(r.item)+'</td><td>'+esc(r.po||'—')+'</td><td>'+esc(r.text||'—')+'</td></tr>').join('')||empty(10,'Không có giao dịch khớp với mã SAP và bộ lọc.');
@@ -931,8 +944,13 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
     if(ops.add(row,qty,$('request-type').value,$('request-note').value))$('quantity-dialog').close();
   };
   $('quantity-save').removeAttribute('aria-busy');
-  const labels={receive_loan:'Nhận luôn · Kết thúc mượn',verify_transfer:'Xác nhận lại transfer',edit:'Lưu thay đổi',delete:'Xóa yêu cầu',cancel:'Hủy yêu cầu',confirm:row.confirmed_by?'Xác nhận lại':'Xác nhận',return:'Xác nhận hoàn trả',transfer_on:'Đã transfer',transfer_off:'Chưa transfer'};
+  const labels={receive_loan:'Nhận luôn · Kết thúc mượn',verify_transfer:'Xác nhận transfer',edit:'Lưu thay đổi',delete:'Xóa yêu cầu',cancel:'Hủy yêu cầu',confirm:row.confirmed_by?'Xác nhận lại':'Xác nhận',return:'Xác nhận hoàn trả',transfer_on:'Đã transfer',transfer_off:'Chưa transfer'};
   $('keeper-reason').hidden=!managed;
+  const deleting=operation==='delete';
+  $('delete-fields').hidden=!deleting;
+  $('delete-reason').value='';
+  $('delete-reason').disabled=!deleting;
+  $('delete-reason').required=deleting;
   $('quantity-save').disabled=false;
   $('request-qty').closest('.request-fields').hidden=!editable;
   $('request-note').hidden=!editable;
@@ -943,7 +961,8 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
     (row.request_type==='loan'?'Mượn':'Nhận')+' · '+(row.transferred?'Đã transfer':'Chưa transfer'),
     row.note?'Ghi chú gốc · '+row.note:'',
     operation==='receive_loan'?'Vật tư sẽ chuyển sang đã nhận và không còn trong danh sách đang mượn.':'',
-    operation==='delete'?'Yêu cầu sẽ bị xóa khỏi danh sách. Nhật ký vẫn được giữ.':'',
+    operation==='verify_transfer'?'Sau khi xác nhận transfer, thủ kho chỉ có thể xóa yêu cầu kèm lý do.':'',
+    operation==='delete'?'Lịch sử sẽ hiển thị trạng thái Đã xóa và lý do bạn nhập.':'',
     row.transferred&&['cancel','edit','delete'].includes(operation)?'Thay đổi này không tự điều chỉnh giao dịch SAP.':''
   ].filter(Boolean).join('\n'):'';
   $('quantity-title').textContent=isEdit?'Sửa yêu cầu #'+row.id:'Tạo yêu cầu vật tư';
@@ -964,7 +983,7 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
   }
   updateStockWarning();
   $('quantity-dialog').showModal();
-  if(editable)$('request-qty').select();else $('quantity-save').focus();
+  if(editable)$('request-qty').select();else $(deleting?'delete-reason':'quantity-save').focus();
 
 }
 function updateStockWarning(){
@@ -978,13 +997,15 @@ $('quantity-form').onsubmit=async e=>{
   const draft=editing,button=$('quantity-save'),dialog=$('quantity-dialog');
   if(!draft||button.disabled||!dialog.open)return;
   const {row,isEdit,operation,clientId}=draft;
+  const reason=operation==='delete'?$('delete-reason').value.trim():undefined;
+  if(reason==='')return message('quantity-error','Vui lòng nhập lý do xóa.');
   if(!isEdit&&(stockScroller.hasAttribute('aria-busy')||!rows.includes(row)))
     return message('quantity-error','Kết quả đã thay đổi. Hãy chọn lại vật tư.');
   const qty=$('request-qty').valueAsNumber;
   if(!(qty>0))return message('quantity-error','Số lượng phải lớn hơn 0.');
   button.disabled=true;button.setAttribute('aria-busy','true');
   try{
-    const result=await send('/api/requests',{action:operation,client_id:clientId,revision:isEdit?row.revision:undefined,id:isEdit?row.id:undefined,
+    const result=await send('/api/requests',{action:operation,reason,client_id:clientId,revision:isEdit?row.revision:undefined,id:isEdit?row.id:undefined,
       material:row.material,bin:row.bin,uom:row.uom||'',qty,request_type:$('request-type').value,note:$('request-note').value});
     if(editing!==draft)return;
     dialog.close();
@@ -1030,7 +1051,7 @@ $('history-clear').onclick=()=>{
   requestPages.requests=1;refreshRequests('requests');
 };
 function requestState(row){
-  return row.cancelled_by?'cancelled':row.returned_by?'returned':row.confirmed_by?(row.request_type==='loan'?'loaned':'confirmed'):'pending';
+  return row.deleted_by?'deleted':row.cancelled_by?'cancelled':row.returned_by?'returned':row.confirmed_by?(row.request_type==='loan'?'loaned':'confirmed'):'pending';
 }
 const requestActionIcons={
   delete:'<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
@@ -1044,7 +1065,7 @@ function requestActionButton(action,label,disabled,title=''){
     (title?' title="'+title+'"':'')+'><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
     (requestActionIcons[action]||requestActionIcons.confirm)+'</svg>'+label+'</button>';
 }
-const requestLabels={cancelled:'Đã hủy',confirmed:'Đã xác nhận',pending:'Chờ xác nhận',loaned:'Đang mượn',returned:'Đã hoàn trả'};
+const requestLabels={deleted:'Đã xóa',cancelled:'Đã hủy',confirmed:'Đã xác nhận',pending:'Chờ xác nhận',loaned:'Đang mượn',returned:'Đã hoàn trả'};
 $('own-requests').onclick=()=>switchTab('requests');
 $('history-mode').onchange=()=>{
   $('history-title').textContent=$('history-mode').value==='all'?'Lịch sử yêu cầu toàn kho':'Lịch sử yêu cầu của tôi';
@@ -1055,15 +1076,18 @@ function requestTable(list,inbox){
   const showOwner=all||inbox;
   const lines=list.map(r=>{
     const loan=r.request_type==='loan',state=requestState(r),transferred=r.transferred===1;
-    const pending=state==='pending',locked=state==='cancelled'||(pending&&transferred),readOnly=all||(inbox&&me.role==='admin');
-    const actions=readOnly?'Chỉ xem':inbox
+    const pending=state==='pending',locked=state==='cancelled'||(pending&&transferred),readOnly=all||state==='deleted'||(inbox&&me.role==='admin');
+    const keeperLocked=!!r.transfer_verified_by&&me.role==='keeper';
+    const actions=readOnly?'Chỉ xem':keeperLocked
+      ? '<div class="request-row-actions">'+requestActionButton('delete','Xóa',false,'Xóa kèm lý do')+'</div>'
+      : inbox
       ? '<div class="request-row-actions">'+(state==='loaned'
         ? requestActionButton('return','Đã hoàn trả',false)
         : requestActionButton('confirm',pending||state==='cancelled'?'Xác nhận':'Xác nhận lại',state==='cancelled',loan?'Xác nhận cho mượn':''))+
         requestActionButton('edit','Sửa',locked)+requestActionButton('cancel','Huỷ',locked||transferred,transferred?'Chủ phiếu cần hoàn tác transfer':'')+requestActionButton('delete','Xóa',locked||transferred)+'</div>'
       : state==='loaned'?requestActionButton('receive_loan','Nhận luôn',false)
       : pending&&!locked?'<button data-op="edit">Sửa</button> <button data-op="delete">Xóa</button>':'';
-    const canSet=!showOwner&&r.owner===me.id&&(state!=='cancelled'||transferred);
+    const canSet=!readOnly&&!keeperLocked&&!showOwner&&r.owner===me.id&&(state!=='cancelled'||transferred);
     const transfer=(canSet?'<select class="request-transfer" data-transfer data-value="'+(transferred?'done':'pending')+
       '" aria-label="Transfer yêu cầu #'+esc(r.id)+'"><option value="pending"'+(transferred?'':' selected')+'>Chưa transfer</option>'+
       '<option value="done"'+(transferred?' selected':'')+'>Đã transfer</option></select>':
@@ -1071,14 +1095,14 @@ function requestTable(list,inbox){
       (transferred?(r.transfer_verified_by?
         '<small class="request-transfer-meta">Đã xác nhận · '+esc(r.transfer_verified_by)+'</small>':
         inbox&&!readOnly&&state!=='cancelled'&&r.owner!==me.id?
-          requestActionButton('verify_transfer','Xác nhận lại',false,'Xác nhận transfer'):'<small class="request-transfer-meta muted">'+(state==='cancelled'?'Cần hoàn tác':'Chờ kho xác nhận')+'</small>'):'');
+          requestActionButton('verify_transfer','Xác nhận transfer',false,'Xác nhận transfer'):'<small class="request-transfer-meta muted">'+(state==='cancelled'?'Cần hoàn tác':'Chờ kho xác nhận')+'</small>'):'');
     const returnedAt=r.returned_at?'<small class="request-return-time muted">'+esc(stamp(r.returned_at))+'</small>':'';
-    const handler=r.returned_by||r.confirmed_by||r.cancelled_by||'—';
+    const handler=r.deleted_by||r.returned_by||r.confirmed_by||r.cancelled_by||'—';
     const fields=[
       ['shift','Ca',shiftAt(r.created)],['id','ID',ops.slipButton(r)],['date','Ngày tạo',esc(stamp(r.created))],
       ['owner',showOwner?'Người yêu cầu':'Người xử lý',esc(showOwner?(r.owner_label||r.owner):handler)],
       ['sap','Mã SAP',esc(r.material)],['bin','Bin',esc(r.bin)],['qty','Số lượng',esc(num(r.qty)+' '+r.uom)],
-      ['type','Loại',loan?'Mượn':'Nhận'],['note','Ghi chú',esc(r.note||'—')+(inbox&&r.last_reason?'<small class="keeper-last">Thủ kho · '+esc(r.last_reason)+'</small>':'')],
+      ['type','Loại',loan?'Mượn':'Nhận'],['note','Ghi chú',esc(r.note||'—')+(r.deleted_by?'<small class="deletion-note">Lý do xóa · '+esc(r.delete_reason)+'</small>':inbox&&r.last_reason?'<small class="keeper-last">Thủ kho · '+esc(r.last_reason)+'</small>':'')],
       ['state','Trạng thái','<span class="request-state '+state+'">'+requestLabels[state]+'</span>'+returnedAt],
       ['transfer','Transfer',transfer],['actions','Thao tác',actions]
     ];
@@ -1090,7 +1114,7 @@ function requestTable(list,inbox){
     headers.map(label=>'<th role="columnheader" scope="col">'+label+'</th>').join('')+'</tr></thead><tbody role="rowgroup">'+lines.join('')+'</tbody></table></div>';
 }
 function runRequestAction(action,row,button,tab,user){
-  if(tab==='inbox'||action==='receive_loan')return quantityDialog(row,true,action);
+  if(tab==='inbox'||action==='receive_loan'||(action==='delete'&&user.role==='keeper'))return quantityDialog(row,true,action);
   if(action==='edit')return quantityDialog(row,true);
   if(action==='cancel'&&!confirm('Hủy yêu cầu #'+row.id+'? Yêu cầu sẽ được lưu với trạng thái Đã hủy.'))return;
   if(action==='return'&&!confirm('Xác nhận đã nhận lại toàn bộ '+num(row.qty)+' '+row.uom+' của yêu cầu #'+row.id+'?'))return;
@@ -1148,9 +1172,26 @@ async function refreshRequests(tab){
   }catch(err){if(user===me && seq===versions[tab]){requestMarkup.delete(container);container.textContent=err.message;$(inbox?'request-count':'history-count').textContent='';$(tab+'-pages').hidden=true;}}
 }
 document.addEventListener('click',()=>{
-  if(!me||me.role!=='keeper'||!window.AudioContext)return;
+  if(!me||me.role!=='keeper'||window.chrome?.webview||!window.AudioContext)return;
   audioContext ||= new AudioContext();if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});
 });
+// Two ascending pairs, with short fades so the alert has no clicks.
+let chimeUntil=0;
+function playRequestChime(ctx){
+  const start=ctx.currentTime;
+  if(start<chimeUntil)return;
+  chimeUntil=start+2;
+  for(const [offset,hz] of [[0,659],[0.4,880],[1.1,659],[1.5,988]]){
+    const tone=ctx.createOscillator(),gain=ctx.createGain(),t=start+offset;
+    tone.frequency.value=hz;
+    gain.gain.setValueAtTime(0,t);
+    gain.gain.linearRampToValueAtTime(0.38,t+0.018);
+    gain.gain.linearRampToValueAtTime(0.26,t+0.22);
+    gain.gain.linearRampToValueAtTime(0,t+0.39);
+    tone.connect(gain);gain.connect(ctx.destination);
+    tone.start(t);tone.stop(t+0.4);
+  }
+}
 let pushSettings=null,pushOpenInbox=false;
 const supportsPush=()=>window.isSecureContext&&'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 async function currentPushSubscription(){
@@ -1281,9 +1322,7 @@ function startRequestUpdates(){
         lastPreview=payload;
       }
       if(fresh&&!window.chrome?.webview&&audioContext?.state==='running'){
-        const tone=audioContext.createOscillator(),gain=audioContext.createGain();
-        gain.gain.value=0.08;tone.connect(gain);gain.connect(audioContext.destination);
-        tone.start();tone.stop(audioContext.currentTime+0.22);
+        playRequestChime(audioContext);
       }
     }catch(err){if(me===user)message('request-action-message',err.message);}
   }

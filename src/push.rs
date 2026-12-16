@@ -115,7 +115,7 @@ fn claim(path:&Path)->Result<Vec<Value>>{
     tx.execute("DELETE FROM push_outbox WHERE expires_ms<=? OR (next_ms<=? AND attempts>=?)",
         rusqlite::params![now,now,MAX_ATTEMPTS])?;
     let jobs=rows(&tx,"SELECT j.id,j.request_id,j.attempts,j.expires_ms,s.endpoint,s.uid,s.p256dh,s.auth,
-        u.scope,u.role,u.active,u.must,r.owner,COALESCE(r.owner_label,r.owner) AS owner_label,r.material,r.qty,r.uom,r.bin,r.confirmed_by,r.cancelled_by
+        u.scope,u.role,u.active,u.must,r.owner,COALESCE(r.owner_label,r.owner) AS owner_label,r.material,r.qty,r.uom,r.bin,r.confirmed_by,r.cancelled_by,r.deleted_by
         FROM push_outbox j JOIN push_subscriptions s ON s.endpoint=j.endpoint
         JOIN users u ON u.id=s.uid JOIN material_requests r ON r.id=j.request_id
         WHERE j.next_ms<=? ORDER BY j.next_ms,j.id LIMIT 16",&[json!(now)])?;
@@ -123,7 +123,7 @@ fn claim(path:&Path)->Result<Vec<Value>>{
     for job in jobs{
         let id=n(&job,"id");
         if text(&job,"role")=="keeper"&&n(&job,"active")==1&&n(&job,"must")==0
-            &&job["confirmed_by"].is_null()&&job["cancelled_by"].is_null()
+            &&job["confirmed_by"].is_null()&&job["cancelled_by"].is_null()&&job["deleted_by"].is_null()
             &&in_scope(&text(&job,"bin"),&text(&job,"scope"))&&endpoint_supported(&text(&job,"endpoint")){
             tx.execute("UPDATE push_outbox SET attempts=attempts+1,next_ms=? WHERE id=?",rusqlite::params![now+LEASE_MS,id])?;
             valid.push(job);
@@ -236,6 +236,7 @@ mod tests{
             let db=data::connect(&file).unwrap();
             db.execute_batch(include_str!("schema.sql")).unwrap();
             db.execute("ALTER TABLE users ADD COLUMN must INTEGER NOT NULL DEFAULT 0",[]).unwrap();
+            db.execute("ALTER TABLE material_requests ADD COLUMN deleted_by TEXT",[]).unwrap();
             db.execute("ALTER TABLE material_requests ADD COLUMN cancelled_by TEXT",[]).unwrap();
             db.execute("ALTER TABLE material_requests ADD COLUMN owner_label TEXT",[]).unwrap();
             for (uid,role,scope,active) in [("full","keeper","",1),("inside","keeper","BIN",1),

@@ -181,7 +181,8 @@ pub fn confirm(
     }
     let pending: Vec<Value> = lines
         .iter()
-        .filter(|r| r["cancelled_by"].is_null() && r["confirmed_by"].is_null())
+        .filter(|r| r["deleted_by"].is_null() && r["transfer_verified_by"].is_null()
+            && r["cancelled_by"].is_null() && r["confirmed_by"].is_null())
         .map(|r| json!([r["id"], r["revision"]]))
         .collect();
     if pending.is_empty() || body["pending"] != json!(pending) {

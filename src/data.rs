@@ -13,6 +13,9 @@ pub fn init(path:&Path)->Result<()>{
     let mut db=connect(path)?;db.pragma_update(None,"journal_mode","WAL")?;db.execute_batch(include_str!("schema.sql"))?;
     for(t,c,d)in [("stock_searches","pinned","INTEGER NOT NULL DEFAULT 0"),
         ("stock_searches","uses","INTEGER NOT NULL DEFAULT 1"),
+        ("material_requests","deleted_by","TEXT"),
+        ("material_requests","deleted_at","TEXT"),
+        ("material_requests","delete_reason","TEXT"),
         ("material_requests","cart_id","INTEGER"),
         ("material_requests","revision","INTEGER NOT NULL DEFAULT 1"),
         ("material_requests","search_text","TEXT"),("material_requests","owner_label","TEXT"),

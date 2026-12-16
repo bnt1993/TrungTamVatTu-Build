@@ -942,3 +942,11 @@ dialog.ops-dialog{width:min(750px,94vw);max-width:94vw;max-height:90dvh;overflow
   .cart-line select{min-width:0}
   #quantity-dialog .dialog-actions button{padding-inline:7px}
 }
+
+.request-state.deleted{background:var(--dangerbg);color:var(--danger)}
+.deletion-note{display:block;margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--danger);font-size:12px}
+#delete-reason{width:100%;resize:vertical}
+.forecast-kpis.usage-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+.forecast-kpis .kpi strong{font-size:clamp(18px,2vw,24px);white-space:normal;overflow-wrap:anywhere}
+.forecast-kpis .kpi small{overflow-wrap:anywhere}
+@media(max-width:640px){.forecast-kpis.usage-kpis{grid-template-columns:1fr}}

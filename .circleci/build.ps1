@@ -23,6 +23,14 @@ function Get-VerifiedDownload {
         throw "Unexpected hash for $Output"
     }
 }
+function Get-WebText {
+    # Invoke-WebRequest .Content can be [Byte[]] when the server omits a text
+    # content-type (e.g. application/octet-stream for .sha256 files).  Decode
+    # to a string so callers never have to handle both types.
+    param([string]$Url)
+    $r = Invoke-WebRequest $Url -UseBasicParsing
+    if ($r.Content -is [byte[]]) { [System.Text.Encoding]::UTF8.GetString($r.Content) } else { $r.Content }
+}
 Write-Host 'Checking source files'
 $manifest = Get-Content .circleci/source.json -Raw | ConvertFrom-Json
 foreach ($file in $manifest.files.PSObject.Properties) {
@@ -33,7 +41,7 @@ Write-Host "Source snapshot $($manifest.revision)"
 $env:Path = "$env:USERPROFILE\.cargo\bin;C:\Strawberry\perl\bin;$env:Path"
 if (!(Get-Command rustup.exe -ErrorAction SilentlyContinue)) {
     $url = 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe'
-    $sha = ((Invoke-WebRequest "$url.sha256" -UseBasicParsing).Content.Trim() -split '\s+')[0]
+    $sha = ((Get-WebText "$url.sha256").Trim() -split '\s+')[0]
     $setup = Join-Path $temp 'rustup-init.exe'
     Get-VerifiedDownload $url $setup $sha
     Invoke-Checked $setup @('-y','--profile','minimal','--default-host','x86_64-pc-windows-msvc','--default-toolchain','none')
@@ -54,7 +62,7 @@ Invoke-Checked dotnet.exe @('--list-sdks')
 # Use the Node 22 ABI supported by the locked better-sqlite3 package.
 if (!(Get-Command node.exe -ErrorAction SilentlyContinue) -or (node.exe -v) -notmatch '^v22\.') {
     $base = 'https://nodejs.org/dist/latest-v22.x'
-    $sums = (Invoke-WebRequest "$base/SHASUMS256.txt" -UseBasicParsing).Content
+    $sums = Get-WebText "$base/SHASUMS256.txt"
     $match = [regex]::Match($sums,'(?m)^([a-f0-9]{64})\s+(node-v22\.\d+\.\d+-win-x64\.zip)\s*$')
     if (!$match.Success) { throw 'No checksum listing for Node 22 x64' }
     $name = $match.Groups[2].Value

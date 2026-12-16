@@ -1,0 +1,21 @@
+{
+  "name": "kho-lx02",
+  "version": "2.3.0",
+  "private": true,
+  "description": "Web app xem tồn kho từ file SAP LX02, phân quyền theo ID tài khoản",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "check": "node --check server.js && node --check lib/stock.js && node --check lib/usage.js && node --check lib/reconcile.js && node --check lib/archive.js && node --check public/app.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.5.0",
+    "express": "^4.21.0",
+    "multer": "^2.0.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}

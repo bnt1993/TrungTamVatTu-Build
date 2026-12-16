@@ -1,0 +1,11 @@
+/target/
+/release/
+/node_modules/
+/desktop/bin/
+/desktop/obj/
+*.db*
+*.xlsx
+*.xls
+*.key
+*.pfx
+.env*

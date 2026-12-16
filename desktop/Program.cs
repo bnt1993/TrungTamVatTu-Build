@@ -1,0 +1,554 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace InventoryDesktop;
+
+internal static class Program
+{
+    [STAThread]
+    static int Main(string[] args)
+    {
+        bool test = args.Contains("--smoke-test");
+        string home = test
+            ? Environment.GetEnvironmentVariable("INVENTORY_TEST_HOME") ?? Path.Combine(Path.GetTempPath(), "InventorySmoke")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BNT Works", "TrungTamVatTu");
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        using var mutex = new Mutex(true, @"Local\BNTWorks.Inventory.34" + (test ? ".Test" : ""), out bool first);
+        using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\BNTWorks.Inventory.Open" + (test ? ".Test" : ""));
+        if (!first)
+        {
+            if (!test) signal.Set();
+            return 2;
+        }
+        try
+        {
+            Directory.CreateDirectory(home);
+            using var window = new InventoryWindow(home, test, signal);
+            Application.Run(window);
+            return window.Result;
+        }
+        catch (Exception ex)
+        {
+            if (test) Console.Error.WriteLine(ex.GetType().Name);
+            else MessageBox.Show(ex.Message, "Không thể khởi động", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+    }
+}
+
+internal sealed class LocalServer : IDisposable
+{
+    public const string Address = "http://127.0.0.1:31734/";
+    public const string TestAddress = "http://127.0.0.1:38199/";
+    private Process? process;
+
+    public async Task<string?> StartAsync(string home, string profileRoot, bool host, string? secureOrigin, bool smoke = false)
+    {
+        using var source = Assembly.GetExecutingAssembly().GetManifestResourceStream("Inventory.Server.exe")
+            ?? throw new IOException("Không tìm thấy máy chủ trong gói Desktop.");
+        string bin = Path.Combine(profileRoot, "bin");
+        Directory.CreateDirectory(bin);
+        string file = Path.Combine(bin, "TrungTamVatTu.Server.exe");
+        byte[] expected = await SHA256.HashDataAsync(source);
+        bool update = true;
+        if (File.Exists(file))
+        {
+            using var current = File.OpenRead(file);
+            update = !expected.SequenceEqual(await SHA256.HashDataAsync(current));
+        }
+        if (update)
+        {
+            string staging = file + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                source.Position = 0;
+                using (var output = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    await source.CopyToAsync(output);
+                File.Move(staging, file, true);
+            }
+            finally { File.Delete(staging); }
+        }
+        var start = new ProcessStartInfo(file, host ? "--desktop-host" : smoke ? "--desktop-test" : "--desktop")
+        {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = profileRoot,
+            RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8, RedirectStandardInput = true
+        };
+        foreach (string key in new[] { "HOST", "PORT", "TRUST_PROXY", "COOKIE_SECURE", "WEB_PUSH_KEY_FILE" })
+            start.Environment.Remove(key);
+        if (host && secureOrigin != null)
+        {
+            string keyFile = Path.Combine(home, "push-private.key");
+            if (!File.Exists(keyFile))
+            {
+                var generate = new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = profileRoot };
+                generate.ArgumentList.Add("--generate-web-push-key");
+                generate.ArgumentList.Add(keyFile);
+                using var keygen = Process.Start(generate) ?? throw new IOException("Không thể tạo khóa Web Push.");
+                await keygen.WaitForExitAsync();
+                if (keygen.ExitCode != 0) throw new IOException("Không ghi được khóa Web Push.");
+            }
+            start.Environment["APP_ORIGIN"] = secureOrigin;
+            start.Environment["COOKIE_SECURE"] = "1";
+            start.Environment["WEB_PUSH_KEY_FILE"] = keyFile;
+        }
+        else if (host) start.Environment.Remove("APP_ORIGIN");
+        else start.Environment["APP_ORIGIN"] = (smoke ? TestAddress : Address).TrimEnd('/');
+        start.Environment["DB_FILE"] = Path.Combine(home, "data.db");
+        process = Process.Start(start) ?? throw new IOException("Không chạy được máy chủ cục bộ.");
+        string? welcome = null;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        while (await process.StandardOutput.ReadLineAsync(timeout.Token) is string line)
+        {
+            if (line.Contains("ID: admin")) welcome = line;
+            if (line == "DESKTOP_READY") return welcome;
+        }
+        throw new IOException("Không thể mở kho cục bộ. Kiểm tra cổng " + (host ? "3000" : "31734") + " và quyền ghi tại " + home);
+    }
+
+    public async Task StopForMoveAsync()
+    {
+        var current = process ?? throw new IOException("Máy chủ chưa chạy.");
+        current.StandardInput.Close();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        await current.WaitForExitAsync(timeout.Token);
+        if (current.ExitCode != 0) throw new IOException("Máy chủ không dừng bình thường.");
+        current.Dispose();
+        process = null;
+    }
+
+    public void Dispose()
+    {
+        if (process == null) return;
+        try
+        {
+            process.StandardInput.Close();
+            if (!process.WaitForExit(10000)) process.Kill();
+        }
+        catch (InvalidOperationException) { }
+        finally { process.Dispose(); process = null; }
+    }
+}
+
+internal sealed partial class InventoryWindow : Form
+{
+    string home;
+    readonly string profileRoot;
+    readonly bool test;
+    readonly string config;
+    readonly LocalServer server = new();
+    readonly WebView2 view = new() { Dock = DockStyle.Fill };
+    readonly ToolStripLabel status = new("Đang khởi động…");
+    readonly ToolStripButton settings = new("Đổi kết nối");
+    readonly ToolStripButton reload = new("Tải lại");
+    RequestPreview? preview;
+    readonly System.Windows.Forms.Timer checkInbox = new() { Interval = 10000 };
+    bool checkingInbox;
+
+    void ConnectInbox(CoreWebView2 core, Uri serverUrl, bool local)
+    {
+        preview = new RequestPreview(() =>
+        {
+            RestoreWindow();
+            core.PostWebMessageAsString("open-inbox");
+        });
+        core.NavigationStarting += (_, _) => preview.Dismiss();
+        Activated += (_, _) => preview.Dismiss();
+        core.WebMessageReceived += (_, e) =>
+        {
+            if (stopping || !Uri.TryCreate(e.Source, UriKind.Absolute, out var source) ||
+                source.GetLeftPart(UriPartial.Authority) != serverUrl.GetLeftPart(UriPartial.Authority)) return;
+            string message;
+            try { message = e.TryGetWebMessageAsString(); }
+            catch (ArgumentException) { return; }
+            if (message == "choose-data-folder" && local && !choosingPhotoFolder && !choosingData)
+            {
+                choosingData = true;
+                BeginInvoke(new Action(async () => await ChooseDataFolderAsync(core, serverUrl)));
+                return;
+            }
+            if (message == "choose-photo-folder" && local && !choosingPhotoFolder && !choosingData)
+            {
+                choosingPhotoFolder = true;
+                BeginInvoke(new Action(async () => await SelectPhotoFolderAsync(core, serverUrl)));
+                return;
+            }
+            if (message == "end-inbox") { preview.Dismiss(); return; }
+            bool fresh = message.StartsWith("new-request:", StringComparison.Ordinal);
+            if ((!fresh && !message.StartsWith("refresh-list:", StringComparison.Ordinal)) || message.Length > 65536) return;
+            RequestPreview.Payload? queue;
+            try { queue = System.Text.Json.JsonSerializer.Deserialize<RequestPreview.Payload>(message[(fresh ? 12 : 13)..]); }
+            catch (System.Text.Json.JsonException)
+            {
+                if (!fresh || message.Length > 512 || message[12..].TrimStart().StartsWith("{")) return;
+                queue = new RequestPreview.Payload("Yêu cầu mới · Cần cập nhật máy chủ",
+                    new[] { new[] { "—", message[12..], "—", "—", "—" } });
+            }
+            if (queue?.items == null || queue.items.Length > 10 || queue.items.Any(row => row == null || row.Length != 5)) return;
+            if (fresh) System.Media.SystemSounds.Exclamation.Play();
+            if (Visible && WindowState != FormWindowState.Minimized && ContainsFocus) return;
+            preview.Present(queue, fresh);
+        };
+        // A native timer keeps the summary check independent of throttled web timers.
+        checkInbox.Tick += async (_, _) =>
+        {
+            if (stopping || checkingInbox || (Visible && ContainsFocus && WindowState != FormWindowState.Minimized)) return;
+            checkingInbox = true;
+            try { await core.ExecuteScriptAsync("window.checkWarehouseInbox?.()"); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+            finally { checkingInbox = false; }
+        };
+        checkInbox.Start();
+    }
+
+    bool choosingPhotoFolder;
+    static async Task<string> AdminSession(CoreWebView2 core, Uri serverUrl, bool global = false)
+    {
+        var endpoint = new Uri(serverUrl, "/api/me");
+        var cookies = await core.CookieManager.GetCookiesAsync(endpoint.AbsoluteUri);
+        var sid = cookies.FirstOrDefault(c => c.Name == "sid")?.Value;
+        if (sid == null || sid.Length != 64 || !sid.All(Uri.IsHexDigit)) throw new UnauthorizedAccessException();
+        using var client = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler
+        {
+            AllowAutoRedirect = false, UseCookies = false, UseProxy = false
+        }) { Timeout = TimeSpan.FromSeconds(6) };
+        client.DefaultRequestHeaders.Add("Cookie", "sid=" + sid);
+        using var user = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync(endpoint));
+        if (user.RootElement.GetProperty("role").GetString() != "admin" ||
+            (global && !string.IsNullOrEmpty(user.RootElement.GetProperty("scope").GetString())) ||
+            user.RootElement.GetProperty("must").GetInt32() != 0) throw new UnauthorizedAccessException();
+        return sid;
+    }
+
+    async Task SelectPhotoFolderAsync(CoreWebView2 core, Uri serverUrl)
+    {
+        string result = "cancelled";
+        try
+        {
+            string current = await AdminSession(core, serverUrl);
+            using var picker = new FolderBrowserDialog {
+                Description = "Chọn thư mục ảnh theo mã SAP dùng chung cho các máy trạm",
+                UseDescriptionForTitle = true
+            };
+            if (picker.ShowDialog(this) != DialogResult.OK) return;
+            string selected = picker.SelectedPath;
+            if (!Path.IsPathFullyQualified(selected)) throw new IOException();
+            await Task.Run(() => Directory.EnumerateFileSystemEntries(selected).FirstOrDefault());
+            if (current != await AdminSession(core, serverUrl)) throw new UnauthorizedAccessException();
+            string file = Path.Combine(home, "photo-folder.txt");
+            string part = file + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllText(part, selected);
+                File.Move(part, file, true);
+            }
+            finally { File.Delete(part); }
+            result = "saved";
+        }
+        catch (UnauthorizedAccessException) { result = "denied"; }
+        catch (Exception) { result = "failed"; }
+        finally
+        {
+            choosingPhotoFolder = false;
+            if (!stopping && !IsDisposed && !view.IsDisposed)
+                core.PostWebMessageAsString("photo-folder:" + result);
+        }
+    }
+
+    public int Result { get; private set; }
+
+    public InventoryWindow(string directory, bool smoke, EventWaitHandle openSignal)
+    {
+        signal = openSignal;
+        activate.Tick += (_, _) => { if (signal.WaitOne(0) && Enabled) RestoreWindow(); };
+        activate.Start();
+        profileRoot = home = directory;
+        test = smoke;
+        Result = test ? 1 : 0;
+        config = Path.Combine(home, "connection.txt");
+        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.1";
+        Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        MinimumSize = new Size(740, 540);
+        Size = new Size(1280, 840);
+        StartPosition = FormStartPosition.CenterScreen;
+        WindowState = FormWindowState.Maximized;
+        var bar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(10, 5, 10, 5) };
+        settings.Alignment = reload.Alignment = ToolStripItemAlignment.Right;
+        var updates = new ToolStripButton("Cập nhật");
+        updates.Alignment = backups.Alignment = ToolStripItemAlignment.Right;
+        updates.Click += async (_, _) => await CheckUpdate(updates);
+        backups.Click += (_, _) => ManageBackups();
+        bar.Items.AddRange(new ToolStripItem[] { status, settings, reload, updates, backups });
+        Controls.Add(view);
+        Controls.Add(bar);
+        settings.Enabled = reload.Enabled = false;
+        settings.Click += (_, _) =>
+        {
+            if (ChooseConnection())
+            {
+                stopping = true;
+                MessageBox.Show(this, "Mở lại ứng dụng để dùng kết nối mới.", "Đã lưu kết nối");
+                Close();
+            }
+        };
+        reload.Click += (_, _) => view.Reload();
+        Shown += async (_, _) => await InitializeAsync();
+        FormClosing += (_, e) => { if (movingData) e.Cancel = true; };
+        FormClosed += (_, _) => { checkInbox.Dispose(); preview?.Dispose(); StopTray(); view.Dispose(); server.Dispose(); serverOwner?.Dispose(); };
+    }
+
+    bool ChooseConnection()
+    {
+        using var box = new Form
+        {
+            Text = "Kết nối kho vật tư · V3.7.1", Font = new Font("Segoe UI", 10),
+            ClientSize = new Size(568, 534), AutoScroll = true, StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
+        };
+        string old = File.Exists(config) ? File.ReadAllText(config).Trim() : "";
+        bool wasRemote = old != "local" && old != "host";
+        RadioButton Mode(string label, int y, bool selected) => new RadioButton {
+            Text = label, Left = 20, Top = y, Width = 520, Checked = selected, Height = 28
+        };
+        Label Help(string text, int y, int height) => new Label { Text = text, Left = 42, Top = y, Width = 500, Height = height };
+        var remote = Mode("Máy trạm · Kết nối kho hiện có", 12, wasRemote);
+        var address = new ComboBox { Left = 42, Top = 48, Width = 353, Text = wasRemote ? old : "", DropDownStyle = ComboBoxStyle.DropDown };
+        var scan = new Button { Text = "Tìm trong LAN", Left = 404, Top = 46, Width = 136, Height = 32 };
+        var hint = Help("Nhập địa chỉ HTTPS hoặc chọn đúng máy chủ do quản trị viên cung cấp.", 85, 54);
+        var host = Mode("Máy chính · Chia sẻ kho của máy này trong LAN", 142, old == "host");
+        var hostHelp = Help("Chỉ bật trên một máy trong mạng tin cậy. Máy trạm truy cập qua HTTP cổng 3000. Dùng kho chung trên ổ đĩa máy chủ.", 176, 64);
+        var auto = new CheckBox { Left = 42, Top = 239, Width = 500, Height = 30, Text = "Chạy nền khi đăng nhập Windows", Checked = !File.Exists(Path.Combine(profileRoot,"manual-start")) };
+        var path = new TextBox { Left = 42, Top = 309, Width = 395, Text = CustomBackupFolder, PlaceholderText = "Mặc định lưu trong thư mục kho / SaoLuu" };
+        var choose = new Button { Left = 444, Top = 305, Width = 96, Height = 33, Text = "Chọn…" };
+        var local = Mode("Chạy riêng trên máy này", 358, old == "local");
+        var info = Help("Mở cùng kho trên ổ đĩa máy này, không chia sẻ mạng. Chọn Máy trạm nếu máy chủ đã chạy ở phiên Windows khác.", 395, 65);
+        var ok = new Button { Text = "Tiếp tục", Left = 399, Top = 471, Width = 142, Height = 40 };
+        box.Controls.AddRange(new Control[] { remote,address,scan,hint,host,hostHelp,auto,Help("Thư mục sao lưu mỗi 24 giờ · có thể nhập đường dẫn mạng",275,30),path,choose,local,info,ok });
+        box.AcceptButton = ok;
+        void Toggle()
+        {
+            scan.Enabled = address.Enabled = remote.Checked;
+            auto.Enabled = path.Enabled = choose.Enabled = host.Checked;
+        }
+        Toggle();
+        remote.CheckedChanged += (_, _) => Toggle();
+        host.CheckedChanged += (_, _) => Toggle();
+        choose.Click += (_, _) =>
+        {
+            using var picker = new FolderBrowserDialog { Description = "Chọn thư mục sao lưu được phân quyền", UseDescriptionForTitle = true };
+            if (picker.ShowDialog(box) == DialogResult.OK) path.Text = picker.SelectedPath;
+        };
+        async Task Scan()
+        {
+            scan.Enabled = false;
+            hint.Text = "Đang tìm máy chính trong mạng…";
+            try
+            {
+                var servers = await WarehouseHost.Discover();
+                if (box.IsDisposed || !remote.Checked) return;
+                address.Items.Clear();
+                foreach (var item in servers) address.Items.Add(item);
+                if (servers.Length == 1 && address.Text == "") address.SelectedIndex = 0;
+                hint.Text = servers.Length == 0 ? "Chưa thấy máy chính. Nhập địa chỉ thủ công, ví dụ http://192.168.1.10:3000"
+                    : $"Tìm thấy {servers.Length} máy. Kiểm tra địa chỉ với thủ kho trước khi kết nối.";
+            }
+            catch (Exception) { if (!box.IsDisposed) hint.Text = "Không tìm tự động được. Hãy nhập địa chỉ máy chủ."; }
+            finally { if (!box.IsDisposed) scan.Enabled = remote.Checked; }
+        }
+        box.Shown += async (_, _) => { if (remote.Checked && old == "") await Scan(); };
+        scan.Click += async (_, _) => await Scan();
+        ok.Click += (_, _) =>
+        {
+            string choice = host.Checked ? "host" : "local";
+            if (remote.Checked)
+            {
+                if (!Uri.TryCreate(address.Text.Trim(), UriKind.Absolute, out var uri) ||
+                    !(uri.Scheme == "https" || uri.Scheme == "http") || uri.UserInfo != "" ||
+                    uri.AbsolutePath != "/" || uri.Query != "" || uri.Fragment != "" || uri.Host == "")
+                {
+                    MessageBox.Show(box, "Nhập địa chỉ HTTP hoặc HTTPS của máy chủ, gồm cổng nếu có.");
+                    return;
+                }
+                choice = uri.AbsoluteUri;
+            }
+            try
+            {
+                if (host.Checked)
+                {
+                    string folder = path.Text.Trim();
+                    if (folder.Length > 0 && !Path.IsPathFullyQualified(folder)) { MessageBox.Show(box,"Nhập đường dẫn thư mục sao lưu đầy đủ."); return; }
+                    if (MessageBox.Show(box, "Máy này sẽ phục vụ dữ liệu qua LAN. Chỉ người được phép mới được đọc thư mục sao lưu. Tiếp tục?", "Máy chính",
+                        MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                    if (folder.Length > 0) Directory.CreateDirectory(folder);
+                    if (folder != CustomBackupFolder) File.Delete(Path.Combine(home, "last-backup.txt"));
+                    File.WriteAllText(BackupFile, folder);
+                    string manual = Path.Combine(profileRoot,"manual-start");
+                    if (auto.Checked) File.Delete(manual); else File.WriteAllText(manual,"1");
+                }
+                if (host.Checked || old=="host") WarehouseHost.SetStartup(host.Checked && auto.Checked);
+                File.WriteAllText(config, choice);
+                box.DialogResult = DialogResult.OK;
+            }
+            catch (Exception ex) { MessageBox.Show(box, ex.Message); }
+        };
+        return box.ShowDialog(this) == DialogResult.OK;
+    }
+
+    async Task InitializeAsync()
+    {
+        try
+        {
+            bool background = !test && Environment.GetCommandLineArgs().Contains("--background");
+            if (background && (!File.Exists(config) || File.ReadAllText(config).Trim()!="host")) { Close(); return; }
+            if (background) Hide();
+            if (!test && !File.Exists(config) && !ChooseConnection()) { Close(); return; }
+            string target = test ? (Environment.GetEnvironmentVariable("INVENTORY_TEST_HOST")=="1" ? "host" : "local") : File.ReadAllText(config).Trim();
+            bool host=target=="host";
+            bool local = target == "local" || host;
+            if (local && !test)
+            {
+                try { ClaimServer(); }
+                catch (IOException) when (background) { Close(); return; }
+                string? selected = ResolveDataFolder();
+                if (selected == null) { Close(); return; }
+                home = selected;
+            }
+            var configured = host && !test ? Environment.GetEnvironmentVariable("BNT_HTTPS_ORIGIN")?.Trim() : null;
+            if (!string.IsNullOrEmpty(configured))
+            {
+                if (!Uri.TryCreate(configured, UriKind.Absolute, out var origin) || origin.Scheme != "https"
+                    || origin.AbsolutePath != "/" || origin.UserInfo != "" || origin.Query != "" || origin.Fragment != "")
+                    throw new IOException("BNT_HTTPS_ORIGIN cần địa chỉ HTTPS gốc của kho.");
+                secureOrigin = origin.GetLeftPart(UriPartial.Authority);
+            }
+            var url = new Uri(secureOrigin ?? (host ? WarehouseHost.Address : local ? (test ? LocalServer.TestAddress : LocalServer.Address) : target));
+            if (url.Scheme != "http" && url.Scheme != "https") throw new IOException("Địa chỉ máy chủ không hợp lệ.");
+            status.Text = host ? "Máy chính · "+(secureOrigin ?? Environment.MachineName+":3000") : local ? "Kho cục bộ" : "Máy chủ · " + url.Authority;
+            string profile = Path.Combine(profileRoot, "WebView2", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url.AbsoluteUri)))[..16]);
+            var env = await CoreWebView2Environment.CreateAsync(null, profile);
+            await view.EnsureCoreWebView2Async(env);
+            if (local)
+            {
+                bool fresh = !File.Exists(Path.Combine(home, "data.db"));
+                string? welcome = await server.StartAsync(home, profileRoot, host, secureOrigin, test);
+                if (test && fresh != (welcome != null)) throw new IOException("Unexpected initial account state.");
+                if (welcome != null && !test)
+                {
+                    MessageBox.Show(this, welcome + "\n\nLưu mật khẩu trước khi đóng hộp thoại. Nhấn Ctrl+C để sao chép thông báo.", "Tài khoản quản trị kho cục bộ");
+                    if (fresh) WarehouseStorage.Publish(WarehouseStorage.LocationFile, home, false);
+                }
+            }
+            if (host && test)
+            {
+                using var end = new CancellationTokenSource();
+                var service = WarehouseHost.Advertise(end.Token);
+                var found = await WarehouseHost.Discover(true);
+                end.Cancel();
+                try { await service; } catch (OperationCanceledException) { }
+                if (!found.Contains(WarehouseHost.Address)) throw new IOException("Discovery test failed");
+                string snapshot = await WarehouseHost.Backup(home, BackupFolder, profileRoot);
+                if (new FileInfo(snapshot).Length == 0) throw new IOException("Empty backup");
+                for (int i = 0; i < 2; i++) await WarehouseHost.Backup(home, BackupFolder, profileRoot, true);
+                if (Directory.GetFiles(Path.Combine(BackupFolder, "Auto-" + Environment.MachineName), "*.db").Length < 3)
+                    throw new IOException("Missing automatic backups");
+            }
+            var core = view.CoreWebView2;
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.1';");
+            if (local) await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryPhotoPicker=true;window.inventoryDataPicker=true;");
+            if (!local)
+            {
+                using var client = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { AllowAutoRedirect = false })
+                    { Timeout = TimeSpan.FromSeconds(4), MaxResponseContentBufferSize = 4096 };
+                try
+                {
+                    using var info = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync(new Uri(url, "/health")));
+                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.1")
+                        Text += " · Máy chủ khác phiên bản, hãy cập nhật";
+                }
+                catch (Exception) { Text += " · Chưa xác định được phiên bản máy chủ"; }
+            }
+            core.Settings.IsStatusBarEnabled = false;
+            core.NavigationStarting += (_, e) =>
+            {
+                if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var to) ||
+                    to.GetLeftPart(UriPartial.Authority) != url.GetLeftPart(UriPartial.Authority)) e.Cancel = true;
+            };
+            core.NewWindowRequested += (_, e) =>
+            {
+                e.Handled = true;
+                if (e.Uri == "https://zalo.me/0336503962")
+                    Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
+            };
+            core.DownloadStarting += (_, e) => e.Handled = false;
+            settings.Enabled = reload.Enabled = true;
+            ConnectInbox(core, url, local);
+            if (test)
+            {
+                var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                core.NavigationCompleted += (_, e) => loaded.TrySetResult(e.IsSuccess);
+                core.Navigate(url.AbsoluteUri);
+                if (!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(25))) throw new IOException("Navigation failed");
+                for (int i=0;i<100;i++)
+                {
+                    if (await core.ExecuteScriptAsync("!!document.querySelector('#login:not([hidden]) #forgot')") == "true")
+                    {
+                        if (await core.ExecuteScriptAsync("window.inventoryDataPicker && !!document.querySelector('#choose-data-folder') && window.inventoryPhotoPicker === true && !!document.querySelector('#choose-photo-folder')") != "true")
+                            throw new IOException("Missing photo folder picker");
+                        if (host)
+                        {
+                            Hide();
+                            await core.ExecuteScriptAsync("window.chrome.webview.postMessage('new-request:'+JSON.stringify({title:'2 yêu cầu',items:[['Ca 1','An-01','001','2 EA','A'],['Ca 2','An-02','002','1 EA','B']]}))");
+                            for (int n=0; n<100 && preview?.Visible != true; n++) await Task.Delay(50);
+                            if (preview?.Visible != true || preview.Count != 2) throw new IOException("Background request notification was not dispatched");
+                        }
+                        if (host)
+                        {
+                            await server.StopForMoveAsync();
+                            await TestDataMoveAsync();
+                        }
+                        Result = 0; Close(); return;
+                    }
+                    await Task.Delay(100);
+                }
+                throw new IOException("Missing login form");
+            }
+            if (!local)
+            {
+                var label = status.Text;
+                int navigation = 0;
+                core.NavigationStarting += (_, _) => navigation++;
+                core.NavigationCompleted += async (_, result) =>
+                {
+                    if (result.IsSuccess) { status.Text = label; return; }
+                    if (stopping || result.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+                    int attempt = navigation;
+                    status.Text = "Mất kết nối · Đang thử lại…";
+                    await Task.Delay(6000);
+                    if (!stopping && !IsDisposed && navigation == attempt) core.Navigate(url.AbsoluteUri);
+                };
+            }
+            core.Navigate(url.AbsoluteUri);
+            if (local) { backupOrigin = url; backups.Visible = true; }
+            if (host) StartTray(background);
+            else if (local) StartBackupTimer();
+        }
+        catch (Exception ex)
+        {
+            stopping=true;
+            Result = 1;
+            if (test) File.WriteAllText(Path.Combine(profileRoot, "startup-error.txt"), ex.GetType().Name + ": " + ex.Message);
+            else
+            {
+                MessageBox.Show(this, ex is WebView2RuntimeNotFoundException
+                    ? "Cần cài Microsoft Edge WebView2 Runtime để mở ứng dụng." : ex.Message, "Chưa mở được kho");
+                if (File.Exists(config) && ex is not WebView2RuntimeNotFoundException) ChooseConnection();
+            }
+            Close();
+        }
+    }
+}

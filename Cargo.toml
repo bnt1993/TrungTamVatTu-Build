@@ -1,0 +1,40 @@
+[package]
+name = "lx02-server"
+version = "3.7.1"
+edition = "2021"
+publish = false
+
+[dependencies]
+jpeg-decoder = { version = "=0.3.2", default-features = false }
+jpeg-encoder = "=0.7.1"
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup", "functions"] }
+calamine = { version = "0.26", features = ["dates"] }
+rust_xlsxwriter = "0.79"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+chrono = { version = "0.4", features = ["clock"] }
+bcrypt = "0.16"
+rand = "0.8"
+sha2 = "0.10"
+hex = "0.4"
+flate2 = "1"
+unicode-normalization = "0.1"
+regex = "1"
+multer = "3"
+futures-util = "0.3"
+url = "2"
+percent-encoding = "2"
+zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
+quick-xml = "0.37"
+
+base64 = "0.22"
+web-push = "=0.11.0"
+isahc = "1.7"
+openssl = { version = "0.10", features = ["vendored"] }
+qrcodegen = "1.8.0"
+
+[profile.release]
+lto = "thin"
+strip = true

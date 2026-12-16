@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trung tâm Vật tư · Quản lý tồn kho</title>
+<meta name="author" content="BNT Works">
+<meta name="theme-color" content="#10475a">
+<link rel="icon" href="/app.ico" sizes="any">
+<link rel="apple-touch-icon" href="/app-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/styles.css">
+<script src="/operations.js" defer></script>
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div id="loading" class="center-screen"><div class="spinner"></div><p>Đang kết nối hệ thống…</p></div>
+<main id="login" hidden>
+  <div class="login-art">
+    <div class="login-brand"><span class="login-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m16 4 12 6-12 6-12-6 12-6Z"/><path d="M4 10v12l12 6 12-6V10M16 16v12M10 7l12 6v6"/></svg></span><span>Trung tâm Vật tư</span></div>
+    <button id="login-motion" type="button" aria-pressed="false" title="Tạm dừng hiệu ứng" aria-label="Tạm dừng hiệu ứng" hidden>
+      <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true" fill="currentColor">
+        <path d="M5 3h3v14H5zm7 0h3v14h-3Z"/><path d="M5 3l12 7-12 7Z"/>
+      </svg>
+    </button>
+    <div id="login-model" aria-hidden="true"></div>
+    <div class="login-caption"><h2>Tra cứu và yêu cầu vật tư</h2><p>Tìm theo mã SAP, tên vật tư hoặc mã máy.</p></div>
+  </div>
+  <div class="login-side">
+    <span id="login-shift"></span>
+    <div class="login-box">
+    <h1>Đăng nhập</h1>
+    <p>Sử dụng tài khoản kho được cấp để tiếp tục.</p>
+    <form id="login-form">
+      <label for="l-id">ID tài khoản</label>
+      <div class="login-field"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2"/></svg>
+        <input id="l-id" autocomplete="username" autocapitalize="none" placeholder="Nhập ID tài khoản" required maxlength="32">
+      </div>
+      <div class="login-password"><label for="l-pw">Mật khẩu</label><button id="forgot" type="button">Quên mật khẩu?</button></div>
+      <div class="login-field"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></svg>
+        <input id="l-pw" autocomplete="current-password" type="password" placeholder="Nhập mật khẩu" required>
+        <button id="show-password" type="button" aria-label="Hiện mật khẩu" aria-pressed="false"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12Q12 -4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg></button>
+      </div>
+      <div class="login-options">
+        <label class="check-label" id="remember-login"><input id="l-remember" type="checkbox"> Ghi nhớ ID</label>
+        <label class="check-label" id="remember-session"><input id="l-remember-session" type="checkbox"> Duy trì đăng nhập trong 7 ngày</label>
+      </div>
+      <button class="primary full" id="l-go" type="submit">Đăng nhập <span aria-hidden="true">→</span></button><p class="message" role="alert" id="l-msg"></p>
+    </form>
+    </div>
+    <footer>Cần hỗ trợ? <a href="https://zalo.me/0336503962" target="_blank" rel="noopener noreferrer">Zalo: 0336503962</a></footer>
+  </div>
+</main>
+<dialog id="forgot-dialog" aria-labelledby="forgot-title">
+  <div class="dialog-header"><h2 id="forgot-title">Quên mật khẩu?</h2><button data-close="forgot-dialog" aria-label="Đóng">×</button></div>
+  <p>Nhập ID để gửi yêu cầu đặt lại mật khẩu. Quản trị viên sẽ xác minh danh tính và đặt lại mật khẩu tạm cho bạn.</p>
+  <form id="forgot-form"><label for="forgot-id">ID tài khoản</label><input id="forgot-id" required minlength="2" maxlength="32" autocapitalize="none" autocomplete="username">
+  <button id="forgot-send" class="primary full">Gửi yêu cầu</button><p class="message" role="alert" id="forgot-msg"></p></form>
+</dialog>
+<main id="pw" class="center-screen" hidden>
+  <section class="surface password-card"><div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m16 4 12 6-12 6-12-6 12-6Z"/><path d="M4 10v12l12 6 12-6V10M16 16v12M10 7l12 6v6"/></svg></span><span>Trung tâm Vật tư</span></div><h1>Đổi mật khẩu</h1><p class="warning" id="p-note" hidden>Bạn đang sử dụng mật khẩu mặc định. Hãy đổi mật khẩu trước khi tiếp tục.</p><form id="pw-form"><label for="p-old">Mật khẩu hiện tại</label><input id="p-old" type="password" autocomplete="current-password" required><label for="p-new">Mật khẩu mới</label><input id="p-new" type="password" autocomplete="new-password" required aria-describedby="password-rules">
+      <ul id="password-rules" class="password-rules">
+        <li data-rule="length"><span aria-hidden="true">○</span> Từ 8 ký tự, tối đa 72 byte UTF-8 <small class="sr-only">Chưa đạt</small></li>
+        <li data-rule="uppercase"><span aria-hidden="true">○</span> Có chữ hoa <small class="sr-only">Chưa đạt</small></li>
+        <li data-rule="number"><span aria-hidden="true">○</span> Có số <small class="sr-only">Chưa đạt</small></li>
+        <li data-rule="special"><span aria-hidden="true">○</span> Có ký tự đặc biệt, ví dụ ! @ # <small class="sr-only">Chưa đạt</small></li>
+      </ul><label for="p-confirm">Nhập lại mật khẩu mới</label><input id="p-confirm" type="password" autocomplete="new-password" required><div class="actions"><button class="primary" id="p-go" type="submit">Lưu mật khẩu</button><button type="button" id="p-x">Quay lại</button><button type="button" id="p-out" hidden>Đăng xuất</button></div><p class="message" id="p-msg" role="alert"></p></form></section>
+</main>
+<div id="app" hidden>
+  <a href="#main-content" class="skip-link">Bỏ qua điều hướng</a>
+  <header class="topbar"><div class="top-inner"><div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m16 4 12 6-12 6-12-6 12-6Z"/><path d="M4 10v12l12 6 12-6V10M16 16v12M10 7l12 6v6"/></svg></span><span>Trung tâm Vật tư <small id="current-shift"></small></span></div><button type="button" id="server-status" title="Trạng thái máy chủ"><i></i><span><strong id="vn-time"></strong><small id="time-left"></small></span></button><button id="mobile-account" class="mobile-disclosure" type="button" aria-controls="account-controls" aria-expanded="false">Tài khoản <span aria-hidden="true">▾</span></button><div class="header-actions mobile-collapsible" id="account-controls"><span id="role" class="pill"></span><button id="theme" class="icon-btn" type="button" aria-pressed="false" aria-label="Đổi giao diện sáng tối" title="Đổi giao diện sáng tối"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4 9 9 0 1 0 20 15Z"/></svg></button><div class="profile"><span class="avatar" id="avatar">U</span><div><strong id="who"></strong><small id="who-sub"></small></div></div><button id="pw-btn" class="compact"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>Đổi mật khẩu</button><button id="out" class="compact"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5M9 12h12"/></svg>Đăng xuất</button></div></div></header>
+  <div class="nav-wrap"><nav id="nav" aria-label="Điều hướng"><button data-t="st" class="active"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span> Tra cứu tồn kho</button><button data-t="usage"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span> Lịch sử sử dụng</button><button data-t="set" data-r="admin,keeper"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span> Nhập dữ liệu</button><button data-t="database" data-r="admin,keeper"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg></span> Database</button><button data-t="us" data-r="admin"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m1 4a5 5 0 0 1 4 5"/></svg></span> Tài khoản &amp; phân quyền <strong id="reset-badge" hidden></strong></button><button data-t="audit" data-r="admin"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></svg></span> Nhật ký hoạt động</button><button data-t="searches" hidden>Lịch sử tìm kiếm</button><button data-t="requests" data-r="viewer" hidden>Lịch sử yêu cầu</button><button data-t="inbox" data-r="keeper,admin" hidden>Yêu cầu <span id="unread-count" hidden></span></button></nav></div>
+  <main id="main-content" tabindex="-1" class="container">
+    <section id="searches" hidden><div class="page-heading"><h1>Lịch sử tìm kiếm của tôi</h1></div><div class="surface history-panel">
+    <div class="history-tools">
+      <label>Tìm trong lịch sử<input id="hist-text" type="search" placeholder="SAP, tên vật tư, BM No…"></label>
+      <label>Từ ngày<input type="date" id="hist-from"></label>
+      <label>Đến ngày<input type="date" id="hist-to"></label>
+      <label>Hiển thị<select id="hist-sort"><option value="new">Gần nhất</option><option value="frequent">Tìm nhiều nhất</option><option value="pinned">Đã ghim</option></select></label>
+      <button id="hist-reset">Bỏ lọc</button>
+    </div>
+    <div class="history-line"><span id="hist-count" class="muted"></span><button id="hist-clear">Xóa lịch sử chưa ghim</button></div>
+    <p id="hist-msg" class="message" role="status"></p>
+    <div id="search-list" aria-live="polite"></div>
+    <div class="rq-pages" id="hist-pages" hidden><button id="hist-prev">Trước</button><span id="hist-page"></span><button id="hist-next">Sau</button></div></div></section>
+<section id="requests" hidden>
+  <div class="page-heading">
+    <h1 id="history-title">Lịch sử yêu cầu của tôi</h1>
+    <div class="actions">
+      <label id="history-access" hidden>Phạm vi
+        <select id="history-mode"><option value="mine">Của tôi</option><option value="all">Tất cả người dùng</option></select>
+      </label>
+      <a class="button primary disabled-link" id="history-export" aria-disabled="true" download>Xuất Excel</a>
+    </div>
+  </div>
+  <div class="surface request-list-panel">
+    <button id="mobile-history-filters" class="mobile-disclosure" type="button" aria-controls="history-filters" aria-expanded="false">Bộ lọc yêu cầu <span aria-hidden="true">▾</span></button>
+    <div class="request-filters mobile-collapsible" id="history-filters"></div>
+    <div class="history-summary"><span id="history-count" class="muted" role="status"></span><button type="button" id="history-clear" class="compact">Xóa bộ lọc</button></div>
+    <div id="mine-list"></div>
+    <div class="rq-pages" id="requests-pages" hidden><button type="button">Trước</button><span aria-live="polite"></span><button type="button">Sau</button></div>
+  </div>
+</section>
+<section id="inbox" hidden><div class="page-heading"><h1>Yêu cầu</h1><div class="actions"><button type="button" id="push-toggle" aria-pressed="false">Bật thông báo Android</button><a class="button" id="request-export" href="/api/requests/list.xlsx">Xuất Excel</a></div></div>
+<button type="button" id="own-requests" class="compact">Phiếu của tôi</button><p id="push-message" class="message" role="status"></p>
+<div class="surface request-list-panel"><button id="mobile-request-filters" class="mobile-disclosure" type="button" aria-controls="request-filters" aria-expanded="false">Bộ lọc yêu cầu <span aria-hidden="true">▾</span></button><div class="request-filters mobile-collapsible" id="request-filters"><div><label for="rq-from">Từ ngày</label><input type="date" id="rq-from"></div><div><label for="rq-to">Đến ngày</label><input type="date" id="rq-to"></div><div><label for="rq-id">ID yêu cầu hoặc tài khoản</label><input id="rq-id" placeholder="ID, G1, LX02-G1"></div><div><label for="rq-sap">Mã SAP</label><input id="rq-sap"></div><div><label for="rq-status">Trạng thái</label><select id="rq-status"><option value="">Tất cả</option><option value="pending">Chờ xác nhận</option><option value="confirmed">Đã xác nhận</option><option value="loaned">Đang mượn</option><option value="returned">Đã hoàn trả</option><option value="cancelled">Đã hủy</option></select></div><div><label for="rq-type">Loại yêu cầu</label><select id="rq-type"><option value="">Tất cả</option><option value="receive">Nhận</option><option value="loan">Mượn</option></select></div><div><label for="rq-transfer">Transfer</label><select id="rq-transfer"><option value="">Tất cả</option><option value="pending">Chưa transfer</option><option value="done">Đã transfer</option></select></div><div><label for="rq-search">Tìm kiếm</label><input type="search" id="rq-search" placeholder="ID, vật tư, bin, đơn vị…"></div></div><p id="request-count" class="muted" role="status"></p><p id="request-action-message" class="message" role="status"></p><div id="keeper-list"></div><div class="rq-pages" id="inbox-pages" hidden><button type="button">Trước</button><span aria-live="polite"></span><button type="button">Sau</button></div></div></section>
+<aside id="request-notice" hidden role="status"><strong></strong><ol id="pending-preview"></ol><button type="button" class="primary">Xem tất cả</button> <button type="button" id="dismiss-preview">Đóng</button></aside>
+<div id="copy-status" role="status" aria-live="polite"></div>
+<div id="material-menu" hidden>
+  <div class="material-menu-heading"><span class="material-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z M4 7.5l8 4.5 8-4.5 M12 12v9 M8 5.3l8 4.5"/></svg></span>
+    <div><strong id="material-menu-code"></strong><span id="material-menu-description"></span></div>
+  </div>
+  <div class="material-menu-items" role="menu" aria-labelledby="material-menu-code">
+    <button type="button" role="menuitem" tabindex="-1" data-action="create"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H6a1 1 0 0 0-1 1v14h14V6a1 1 0 0 0-1-1h-3"/><rect x="9" y="3" width="6" height="4" rx="1.5"/><path d="M9 13h6m-3-3v6"/></svg>Tạo yêu cầu vật tư</button>
+    <button type="button" role="menuitem" tabindex="-1" data-action="add-cart"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 4h3l3 12h11l3-9H6M11 11h6m-3-3v6"/><circle cx="9" cy="20" r="1.3"/><circle cx="18" cy="20" r="1.3"/></svg>Thêm vào giỏ</button>
+    <button type="button" role="menuitem" tabindex="-1" data-action="copy-sap"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h10a1 1 0 0 1 1 1v1"/></svg>Sao chép mã SAP</button>
+    <button type="button" role="menuitem" tabindex="-1" data-action="copy-part"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8v8m3-8v8m4-8v8m3-8v8"/></svg>Sao chép mã phụ tùng</button>
+    <button type="button" role="menuitem" tabindex="-1" data-action="detail"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8m-8 4h5m-5 3h3"/></svg>Chi tiết vật tư</button>
+    <button type="button" role="menuitem" tabindex="-1" data-action="usage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 7 M3 5v6h6 M12 7v5l3 2"/></svg>Lịch sử sử dụng</button>
+  </div>
+</div>
+<dialog id="quantity-dialog" aria-labelledby="quantity-title">
+  <form id="quantity-form">
+    <div class="dialog-header"><h2 id="quantity-title"></h2><button type="button" class="icon-btn" data-close="quantity-dialog" aria-label="Đóng">×</button></div>
+    <div class="quantity-material">
+      <strong id="quantity-item" class="code"></strong>
+      <p id="quantity-description" hidden></p>
+      <dl class="quantity-facts">
+        <div><dt>Vị trí Bin</dt><dd id="quantity-bin"></dd></div>
+        <div><dt>ĐVT</dt><dd id="quantity-unit"></dd></div>
+        <div id="quantity-on-hand" hidden><dt>Tồn tại Bin này</dt><dd id="quantity-stock"></dd></div>
+      </dl>
+    </div>
+    <div class="request-fields">
+      <div><label for="request-type">Loại yêu cầu</label><select id="request-type"><option value="receive">Nhận</option><option value="loan">Mượn</option></select></div>
+      <div><label for="request-qty">Số lượng yêu cầu</label><input id="request-qty" type="number" step="any" required aria-describedby="quantity-error"></div>
+    </div>
+    <label for="request-note">Ghi chú <span class="muted">(tùy chọn)</span></label>
+    <textarea id="request-note" rows="2" maxlength="500" placeholder="Mục đích sử dụng hoặc ngày dự kiến trả…"></textarea>
+    <div id="keeper-reason" hidden>
+      <p id="action-summary"></p>
+    </div>
+    <p id="stock-warning" role="status" hidden></p><p class="message" id="quantity-error" role="status"></p>
+    <div class="dialog-actions"><button type="button" data-close="quantity-dialog">Đóng</button><button type="button" id="quantity-cart" hidden>Thêm vào giỏ</button><button type="submit" class="primary" id="quantity-save">Gửi yêu cầu</button></div>
+  </form>
+</dialog>
+<section id="st">
+      <div class="page-heading"><div><h1>Tra cứu tồn kho</h1><p class="muted" id="scope-label"></p></div><p id="last" class="status-line" role="status"><span class="status-dot"></span> Đang kiểm tra dữ liệu…</p><div class="actions"><button id="cart-open" class="compact" hidden>Giỏ <b id="cart-count">0</b></button><button id="refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button><a class="button" id="csv" href="/api/stock.csv">CSV</a><a class="button primary" id="xlsx" href="/api/stock.xlsx"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg> Xuất Excel</a></div></div>
+      <section class="surface inventory" aria-label="Tra cứu vật tư">
+        <div class="stock-search-panel">
+          <div class="section-header"><div><h2>Tìm vật tư</h2></div><button id="clear" class="compact">Xóa tìm kiếm</button></div>
+          <div class="filter-grid stock-filter-grid">
+            <div class="wide">
+              <label for="f-sap">Mã SAP <small>· nhiều mã</small></label>
+              <textarea id="f-sap" rows="1" placeholder="Tìm mã hoặc dán cột Excel" maxlength="9000"></textarea>
+              <label class="check-label"><input type="checkbox" id="f-exact"> Khớp chính xác mã SAP</label>
+            </div>
+            <button id="mobile-stock-filters" class="mobile-disclosure" type="button" aria-controls="stock-extra-filters" aria-expanded="false">Bộ lọc bổ sung <span aria-hidden="true">▾</span></button>
+            <div id="stock-extra-filters" class="stock-extra-filters mobile-collapsible">
+              <div class="wide"><label for="f-name">Tên / mô tả vật tư</label><input id="f-name" placeholder="Nhập từ khóa mô tả…" maxlength="200"></div>
+              <div class="wide"><label for="f-equipment">BM No</label><input id="f-equipment" placeholder="VD: 00010001" maxlength="80"></div>
+              <div class="wide"><label for="f-reorder">Điểm đặt hàng lại</label><select id="f-reorder">
+                <option value="">Tất cả</option><option value="above">Tồn trên ngưỡng</option><option value="equal">Tồn bằng ngưỡng</option>
+                <option value="below">Tồn dưới ngưỡng</option><option value="zero">Tồn bằng 0</option><option value="unset">Chưa có ngưỡng</option>
+              </select></div>
+            </div>
+          </div>
+        </div>
+        <div class="stock-results-panel">
+          <div class="stock-table-meta">
+            <span id="matches" class="muted" aria-live="polite"></span>
+            <ul class="stock-level-legend" aria-label="Màu mã SAP theo điểm đặt hàng lại">
+              <li id="stock-level-above" data-stock-level="above">Trên điểm đặt hàng lại</li>
+              <li id="stock-level-equal" data-stock-level="equal">Bằng điểm đặt hàng lại</li>
+              <li id="stock-level-below" data-stock-level="below">Dưới điểm đặt hàng lại</li>
+              <li id="stock-level-zero" data-stock-level="zero">Tồn bằng 0</li>
+            </ul>
+          </div>
+          <div id="stock-msg" class="message" role="status"></div>
+          <p class="mobile-table-hint muted" id="stock-mobile-hint">Vuốt trong bảng để xem thêm dòng và cột.</p>
+          <div class="table-scroll stock-scroll" id="stock-scroll" aria-describedby="stock-mobile-hint" role="region" aria-label="Danh sách vật tư, cuộn riêng theo chiều dọc và ngang" tabindex="0"><table><thead id="thead"><tr><th scope="col" data-s="bin"><button data-s="bin">Vị trí <i aria-hidden="true"></i></button></th><th scope="col" data-s="material"><button data-s="material">SAP <i aria-hidden="true"></i></button></th><th scope="col" data-s="descr"><button data-s="descr">Tên vật tư <i aria-hidden="true"></i></button></th><th scope="col" data-s="part_no"><button data-s="part_no">Mã phụ tùng <i aria-hidden="true"></i></button></th><th scope="col" data-s="qty" class="num"><button data-s="qty">SL <i aria-hidden="true"></i></button></th><th scope="col" data-s="uom"><button data-s="uom">ĐVT <i aria-hidden="true"></i></button></th><th scope="col" data-s="order_type" class="planning-col"><button data-s="order_type">Kiểu đặt hàng <i aria-hidden="true"></i></button></th><th scope="col" data-s="reorder_point" class="planning-col num"><button data-s="reorder_point">Điểm đặt hàng lại <i aria-hidden="true"></i></button></th><th scope="col" data-s="min_lot_size" class="planning-col num"><button data-s="min_lot_size">Lô đặt hàng tối thiểu <i aria-hidden="true"></i></button></th><th scope="col" data-s="machine"><button data-s="machine">BM No <i aria-hidden="true"></i></button></th></tr></thead><tbody id="rows"><tr><td colspan="6" class="empty">Đang tải dữ liệu…</td></tr></tbody></table></div>
+          <div class="pagination"><span id="range" class="muted"></span><div class="pagination-controls"><label for="size">Dòng / trang</label><select id="size"><option>25</option><option selected>50</option><option>100</option><option>200</option></select><button id="first" aria-label="Trang đầu" title="Trang đầu">«</button><button id="prev" aria-label="Trang trước" title="Trang trước">‹</button><span id="pg" class="page-indicator">1 / 1</span><button id="next" aria-label="Trang sau" title="Trang sau">›</button><button id="last-page" aria-label="Trang cuối" title="Trang cuối">»</button><label for="jump" class="sr-only">Tới trang</label><input id="jump" type="number" min="1" placeholder="Trang"><button id="jump-go">Đến</button></div></div>
+        </div>
+        <aside id="inspector" aria-label="Vật tư đang chọn" hidden>
+          <button class="icon-btn" id="hide-inspector" aria-label="Đóng thông tin vật tư">×</button>
+          <h2 id="item-name"></h2>
+          <strong id="item-id"></strong>
+          <p id="photo-status" class="muted" role="status"></p>
+          <div id="gallery" hidden>
+            <div class="photo-stage">
+              <button id="zoom-photo" aria-label="Phóng to ảnh"><img id="main-photo" alt=""><span>⤢</span></button>
+              <button class="photo-prev" aria-label="Ảnh trước">‹</button>
+              <button class="photo-next" aria-label="Ảnh sau">›</button>
+              <small id="photo-count"></small>
+            </div>
+            <div id="thumbnails"></div>
+          </div>
+          <h3>Thông số vật tư</h3>
+          <dl id="item-specs"></dl>
+          <div class="actions"><button id="item-history">Lịch sử sử dụng</button><button id="item-request" class="primary">Yêu cầu vật tư</button></div>
+        </aside>
+        <dialog id="photo-view" aria-label="Ảnh phóng to">
+          <div class="actions"><button class="photo-prev" aria-label="Ảnh trước">‹</button><button id="photo-minus">−</button><button id="photo-scale">100%</button><button id="photo-plus">+</button><button class="photo-next" aria-label="Ảnh sau">›</button><button data-close="photo-view">Đóng</button></div>
+          <div id="photo-pan"><img id="big-photo" alt=""></div>
+        </dialog>
+      </section>
+    </section>
+
+    <section id="usage" hidden>
+      <div class="page-heading"><div><div class="eyebrow">KHO VẬT TƯ / LỊCH SỬ</div><h1>Lịch sử sử dụng</h1><p class="muted">Tra cứu giao dịch SAP và danh sách máy liên quan theo mã vật tư.</p></div><a class="button primary disabled-link" id="usage-xlsx" aria-disabled="true" href="/api/usage/history.xlsx"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg> Xuất lịch sử Excel</a></div>
+      <section class="surface usage-search history-panel"><form id="usage-form"><div class="usage-filter">
+        <div><label for="usage-material">Mã SAP</label><input id="usage-material" required maxlength="80" placeholder="Nhập một mã SAP"></div>
+        <div><label for="usage-from">Từ ngày hạch toán</label><input id="usage-from" type="date"></div>
+        <div><label for="usage-to">Đến ngày hạch toán</label><input id="usage-to" type="date"></div>
+        <div><label for="usage-movement">Loại giao dịch</label><select id="usage-movement"><option value="">Tất cả</option><option value="201">Xuất (201)</option><option value="101">Nhập (101)</option><option value="other">Khác</option></select></div>
+        <button type="submit" class="primary" id="usage-go">Tra cứu</button></div></form><p id="usage-msg" class="message" role="status"></p>
+      <p id="usage-scope" class="notice" hidden></p></section>
+      <div id="usage-results" hidden>
+        <div class="kpis usage-kpis">
+          <article class="kpi"><span class="kpi-icon green"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg></span><span>Nhập · 101 (dòng)</span><strong id="usage-in">—</strong><small id="usage-in-qty">Số giao dịch</small></article>
+          <article class="kpi"><span class="kpi-icon amber"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg></span><span>Xuất · 201 (dòng)</span><strong id="usage-out">—</strong><small id="usage-out-qty">Số giao dịch</small></article>
+          <article class="kpi"><span class="kpi-icon violet"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18l-4-4m4 4-4 4M21 16H3l4-4m-4 4 4 4"/></svg></span><span>Loại khác (dòng)</span><strong id="usage-other">—</strong><small>Không tính vào nhập/xuất</small></article>
+          <article class="kpi"><span class="kpi-icon blue"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span><span>Máy liên quan</span><strong id="usage-machines">—</strong><small>Từ báo cáo sửa chữa</small></article>
+        </div>
+        <section class="surface usage-table history-panel"><div class="section-header"><div><h2>Giao dịch nhập / xuất SAP</h2><p id="usage-history-caption"></p></div><div class="actions"><label for="usage-size" class="sr-only">Dòng mỗi trang</label><select id="usage-size"><option>25</option><option selected>50</option><option>100</option></select></div></div>
+          <div class="table-scroll"><table><thead><tr><th>Ngày hạch toán</th><th>Loại giao dịch</th><th class="num">Số lượng</th><th>ĐVT</th><th>Nhà máy</th><th>Kho</th><th>Cost Center</th><th>Chứng từ / dòng</th><th>Đơn mua</th><th>Nội dung</th></tr></thead><tbody id="usage-history-rows"></tbody></table></div>
+          <div class="pagination"><span id="usage-history-count" class="muted"></span><div class="pagination-controls"><button id="usage-prev">‹ Trước</button><span id="usage-page" class="page-indicator">1 / 1</span><button id="usage-next">Sau ›</button></div></div>
+        </section>
+        <section class="surface usage-table history-panel"><div class="section-header"><div><h2>Máy đã sử dụng vật tư</h2><p>Danh sách từ Materials used in repairs, không chịu bộ lọc ngày SAP ở trên.</p></div><span class="pill neutral" id="repair-count"></span></div>
+        <div class="table-scroll"><table><thead><tr><th>BM No</th><th>Tên / loại máy</th><th>Mã sửa chữa</th><th>Ngày hoàn thành</th><th class="num">Số lượng</th><th>Cost Center</th><th>Nội dung sửa chữa</th></tr></thead><tbody id="usage-repair-rows"></tbody></table></div>
+        <div class="pagination"><span class="muted" id="usage-repair-count"></span><div class="pagination-controls"><button id="repair-prev">‹ Trước</button><span id="repair-page" class="page-indicator">1 / 1</span><button id="repair-next">Sau ›</button></div></div>
+        <p class="muted usage-note">BM No được đối chiếu theo MATERIAL. Không có khóa chung để xác nhận máy cho từng giao dịch SAP; dữ liệu hai nguồn được hiển thị riêng.</p></section>
+      </div>
+    </section>
+    <section id="set" hidden>
+      <div class="page-heading"><div><h1>Nhập dữ liệu</h1><p class="muted">Mỗi nguồn tối đa 10 tệp, 30 MB/tệp, tổng cộng 60 MB và 150.000 dòng mỗi lượt.</p></div><div class="actions"><button id="sources-refresh" type="button">Làm mới trạng thái</button><button id="import-all" class="primary" type="button">Nhập các tệp đã chọn</button></div></div>
+      <p id="sources-msg" class="message" role="status"></p>
+      <section id="data-settings" class="surface" aria-labelledby="data-title" hidden>
+        <div class="folder-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg></div>
+        <div class="folder-details">
+          <div class="folder-heading"><h2 id="data-title">Nơi lưu dữ liệu</h2></div>
+          <p class="code" id="db-location" role="status"></p>
+          <p class="muted" id="data-help"></p>
+        </div>
+        <button type="button" id="choose-data-folder" hidden>Chuyển dữ liệu…</button>
+      </section>
+      <section id="photo-settings" class="surface" aria-labelledby="folder-title" hidden>
+        <div class="folder-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M3 7h7l2 2h10l-2 10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m8 18 3-4 2 2 2-2 2 4"/></svg></div>
+        <div class="folder-details">
+          <div class="folder-heading"><h2 id="folder-title">Thư mục ảnh vật tư</h2><span id="folder-state" role="status"></span></div>
+          <p id="folder-path" class="code" hidden></p>
+          <p class="muted" id="folder-help"></p>
+          <p class="message" id="folder-result" role="status"></p>
+        </div>
+        <div class="actions"><button id="check-photo-folder" type="button">Kiểm tra lại</button><button id="choose-photo-folder" type="button" class="primary" hidden>Chọn thư mục</button></div>
+      </section>
+      <div class="import-grid">
+        <section class="surface import-task" id="stock-import">
+          <div class="section-header"><div><h2>LX02</h2><p>Tồn kho SAP</p></div></div>
+          <p id="import-scope" class="muted"></p>
+          <div class="import-controls"><label for="im-f" class="sr-only">Chọn file LX02</label><input id="im-f" type="file" multiple accept=".xlsx,.xls"><button id="im-go" class="primary" disabled>Nhập LX02</button></div>
+          <div class="import-progress"><progress id="im-progress" max="100" value="0" aria-label="Tiến trình LX02"></progress><span id="im-stage" role="status">Chờ chọn file</span></div>
+          <p id="im-msg" class="message" role="status"></p><div id="im-errors"></div>
+        </section>
+        <section class="surface import-task" data-source-card>
+          <div class="section-header"><div><h2>Database</h2><p>Cột: Material, MPN, Typ, Reorder Point, Min. Lot Sze</p></div><span class="pill neutral" id="src-total-total">—</span></div>
+          <p id="src-total-last" class="muted"></p>
+          <div class="import-controls"><label for="src-total-file" class="sr-only">Chọn Database.xlsx</label><input id="src-total-file" type="file" multiple accept=".xlsx"><button id="src-total-go" class="primary" disabled>Nhập Database</button></div>
+          <div class="import-progress"><progress id="src-total-progress" max="100" value="0" aria-label="Tiến trình Database"></progress><span id="src-total-stage" role="status">Chờ chọn file</span></div>
+          <p id="src-total-msg" class="message" role="status"></p><div id="src-total-errors"></div>
+        </section>
+        <section class="surface import-task" data-source-card>
+          <div class="section-header"><div><h2>History</h2><p>Lịch sử giao dịch SAP</p></div><span class="pill neutral" id="src-history-total">—</span></div>
+          <p id="src-history-last" class="muted"></p>
+          <div class="import-controls"><label for="src-history-file" class="sr-only">Chọn file History</label><input id="src-history-file" type="file" multiple accept=".xlsx,.xls"><button id="src-history-go" class="primary" disabled>Nhập History</button></div>
+          <div class="import-progress"><progress id="src-history-progress" max="100" value="0" aria-label="Tiến trình History"></progress><span id="src-history-stage" role="status">Chờ chọn file</span></div>
+          <p id="src-history-msg" class="message" role="status"></p><div id="src-history-errors"></div>
+        </section>
+        <section class="surface import-task" data-source-card>
+          <div class="section-header"><div><h2>BM No</h2><p>Materials used in repairs</p></div><span class="pill neutral" id="src-machines-total">—</span></div>
+          <p id="src-machines-last" class="muted"></p>
+          <div class="import-controls"><label for="src-machines-file" class="sr-only">Chọn file Materials used</label><input id="src-machines-file" type="file" multiple accept=".xlsx,.xls"><button id="src-machines-go" class="primary" disabled>Nhập BM No</button></div>
+          <div class="import-progress"><progress id="src-machines-progress" max="100" value="0" aria-label="Tiến trình BM No"></progress><span id="src-machines-stage" role="status">Chờ chọn file</span></div>
+          <p id="src-machines-msg" class="message" role="status"></p><div id="src-machines-errors"></div>
+        </section>
+      </div>
+      <section class="surface import-log" aria-labelledby="import-log-title">
+        <h2 id="import-log-title">Nhật ký nhập liệu</h2>
+        <p id="import-log-msg" class="message" role="status"></p>
+        <div class="table-scroll"><table><thead><tr><th>Thời gian</th><th>Nguồn</th><th>File</th><th>Kết quả</th></tr></thead><tbody id="import-log-rows"></tbody></table></div>
+      </section>
+    </section>
+    <section id="database" hidden>
+      <div class="page-heading"><div><div class="eyebrow">QUẢN TRỊ DỮ LIỆU / DATABASE</div><h1>Lưu trữ dữ liệu</h1><p class="muted">Mỗi lần nhập được lưu thành một phiên; tồn hiện tại được đối chiếu, không xóa lịch sử.</p></div><button id="db-refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button></div>
+      <div class="kpis db-kpis">
+        <article class="kpi"><span class="kpi-icon blue"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg></span><span>File database</span><strong id="db-name" class="db-name">data.db</strong><small>SQLite trên máy chủ</small></article>
+        <article class="kpi"><span class="kpi-icon cyan"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span>Phiên đã lưu</span><strong id="db-batches">—</strong><small>Không xóa phiên trước</small></article>
+        <article class="kpi"><span class="kpi-icon violet"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span>Dòng lưu theo phiên</span><strong id="db-count">—</strong><small>Không phải số tồn hiện tại</small></article>
+        <article class="kpi"><span class="kpi-icon amber"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg></span><span>Dung lượng phiên nén</span><strong id="db-bytes">—</strong><small id="db-payloads">Không phải kích thước file DB</small></article>
+      </div>
+      <section class="surface usage-table history-panel">
+        <div class="section-header"><div><h2>Lịch sử phiên cập nhật</h2><p id="db-scope">Chọn phiên để tải lại dữ liệu đã nhập.</p></div><div class="actions"><label for="db-source" class="sr-only">Nguồn</label><select id="db-source"><option value="">Tất cả nguồn</option><option value="stock">LX02</option><option value="history">History</option><option value="machines">BM No</option><option value="total">Database</option></select></div></div>
+        <p class="notice">LX02 cập nhật số lượng theo mã vật tư và vị trí/lô. Dòng không có trong file mới được đưa về 0 nhưng vẫn lưu. Các báo cáo History và Materials used được gộp chống trùng. Tải Excel phiên là dữ liệu nguồn đã nhận, không phải tổng tồn hiện tại.</p>
+        <p id="db-msg" class="message" role="status"></p>
+        <div class="table-scroll"><table><thead><tr><th>Phiên</th><th>Ngày cập nhật</th><th>Nguồn</th><th>File nguồn</th><th>Người cập nhật</th><th>Phạm vi</th><th class="num">Dòng file</th><th>Kết quả</th><th>Thao tác</th></tr></thead><tbody id="db-rows"></tbody></table></div>
+        <div class="pagination"><span id="db-range" class="muted"></span><div class="pagination-controls"><button id="db-prev">‹ Trước</button><span id="db-page" class="page-indicator">1 / 1</span><button id="db-next">Sau ›</button></div></div>
+        <p class="muted usage-note">File data.db chứa cả dữ liệu và tài khoản. Sao lưu trực tiếp trên máy chủ khi ứng dụng đã dừng; không tải toàn bộ file database qua trình duyệt.</p>
+      </section>
+    </section>
+    <section id="us" hidden><div class="page-heading"><div><div class="eyebrow">QUẢN TRỊ HỆ THỐNG</div><h1>Tài khoản &amp; phân quyền</h1><p class="muted">Quản lý tài khoản và quyền truy cập kho.</p></div><button id="add-user" class="primary">+ Thêm tài khoản</button></div>
+      <div class="surface" id="reset-inbox" hidden><h2>Yêu cầu đặt lại mật khẩu</h2><p class="muted">Xác minh danh tính qua kênh liên hệ đã biết trước khi duyệt.</p><div id="reset-pending"></div></div>
+      <p id="pending-msg" role="status" class="message"></p>
+      <div class="surface user-import"><div class="section-header"><div><h2>Nhập danh sách nhân viên</h2><p>Tạo mới hoặc cập nhật theo ID. Kiểm tra cột Khu vực và quyền truy cập trước khi nhập.</p></div><a class="button" href="/api/users/template.xlsx"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg> Tải file mẫu</a></div><div class="row"><input id="us-f" type="file" accept=".xlsx,.xls" aria-label="File danh sách nhân viên"><button class="primary" id="us-go">Nhập danh sách</button></div><p class="muted">Tài khoản mới dùng mật khẩu tạm 00000000 nếu để trống cột mật khẩu. Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên.</p><p class="message" id="us-msg" role="alert"></p><div id="us-rep"></div></div>
+      <div class="surface"><div class="section-header"><div><h2>Danh sách tài khoản</h2><p id="user-count"></p></div><input id="user-search" placeholder="Tìm ID hoặc tên…" aria-label="Tìm tài khoản"></div><p class="message" id="u-msg" role="alert"></p><div class="table-scroll"><table><thead><tr><th>ID</th><th>Họ tên</th><th>Chức danh</th><th>Phạm vi bin</th><th>Phân quyền</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="u-body"></tbody></table></div></div>
+    </section>
+    <section id="audit" hidden><div class="page-heading"><div><div class="eyebrow">QUẢN TRỊ HỆ THỐNG</div><h1>Nhật ký hoạt động</h1><p class="muted">100 hoạt động gần nhất.</p></div><button id="audit-refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button></div><div class="surface"><p class="message" id="audit-msg" role="alert"></p><div class="table-scroll"><table><thead><tr><th>Thời gian</th><th>Tài khoản</th><th>Thao tác</th><th>Đối tượng</th></tr></thead><tbody id="audit-rows"></tbody></table></div></div>
+<details class="surface" id="request-log"><summary>Lịch sử thay đổi yêu cầu</summary>
+<form id="log-search"><label for="log-id">ID yêu cầu</label><input id="log-id" type="number" min="1" placeholder="100 thay đổi mới nhất"><button>Tra cứu</button></form>
+<div id="log-results" aria-live="polite"></div></details></section>
+    <footer class="app-footer"><span>Trung tâm Vật tư · BNT Works</span><span id="build-info"></span><span>Dữ liệu nội bộ · Chỉ dùng theo quyền được cấp</span></footer>
+  </main>
+</div>
+<dialog id="detail-dialog" aria-labelledby="detail-title"><div class="dialog-header"><div><div class="eyebrow">THÔNG TIN VẬT TƯ</div><h2 id="detail-title"></h2></div><button data-close="detail-dialog" class="icon-btn" aria-label="Đóng">×</button></div><div id="detail-body"></div><div class="dialog-actions"><button id="copy-material">Sao chép mã SAP</button><button id="copy-part-no">Sao chép mã phụ tùng</button><button id="detail-usage" class="primary">Xem lịch sử &amp; BM No</button></div><p id="detail-msg" class="message" role="status"></p></dialog>
+<dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-info">
+  <form id="remove-form">
+    <h2 id="remove-title">Xóa tài khoản?</h2>
+    <p class="remove-target"><strong id="remove-name"></strong> · <span class="code" id="remove-id"></span></p>
+    <p id="remove-info">Tất cả phiên đăng nhập sẽ kết thúc. Lịch sử phiếu và nhật ký kho được giữ lại. Bạn không thể khôi phục tài khoản hoặc dùng lại ID này.</p>
+    <p class="muted">Hãy kiểm tra các phiếu đang mượn và các giao dịch transfer trước khi xóa.</p>
+    <p id="remove-msg" class="message" role="alert"></p>
+    <div class="dialog-actions"><button type="button" data-close="remove-dialog" autofocus>Hủy</button><button type="submit" id="remove-confirm">Xóa tài khoản</button></div>
+  </form>
+</dialog>
+<dialog id="user-dialog"><div class="dialog-header"><h2 id="user-title">Thêm tài khoản</h2><button data-close="user-dialog" class="icon-btn" aria-label="Đóng">×</button></div><form id="user-form"><div class="form-grid"><div><label for="u-id">ID tài khoản</label><input id="u-id" required maxlength="32"></div><div><label for="u-name">Họ tên</label><input id="u-name" maxlength="160"></div><div><label for="u-title">Chức danh</label><input id="u-title" maxlength="160"></div><div><label for="u-role">Quyền</label><select id="u-role"><option value="viewer">Người dùng</option><option value="keeper">Thủ kho</option><option value="admin">Quản trị</option></select></div></div><label class="check-label"><input type="checkbox" id="u-history"> Xem và xuất lịch sử yêu cầu của tất cả người dùng (toàn kho)</label><p class="muted" id="u-current-scope" hidden></p><label class="check-label confirm" id="u-all-label"><input type="checkbox" id="u-all"> Cấp quyền truy cập toàn kho cho tài khoản mới</label><p id="u-password-field" class="muted temp-password-note">Mật khẩu tạm <code>00000000</code><span class="temporary-ttl"> có hiệu lực 24 giờ</span>. Người dùng phải đổi khi đăng nhập lần đầu.</p><label class="check-label" id="u-active-label"><input id="u-active" type="checkbox" checked> Tài khoản hoạt động</label><div class="dialog-actions"><button data-close="user-dialog" type="button">Hủy</button><button class="primary" id="u-save" type="submit">Lưu tài khoản</button></div><p id="u-dialog-msg" class="message" role="alert"></p></form></dialog>
+<dialog id="reset-dialog"><div class="dialog-header"><h2>Đặt lại mật khẩu</h2><button data-close="reset-dialog" class="icon-btn" aria-label="Đóng">×</button></div><p id="reset-info" class="notice"></p><form id="reset-form"><label id="verify-label" class="check-label" hidden><input type="checkbox" id="verified"> Tôi đã xác minh danh tính người yêu cầu</label><p class="muted temp-password-note">Mật khẩu tạm <code>00000000</code><span class="temporary-ttl"> có hiệu lực 24 giờ</span>. Phiên đăng nhập hiện tại sẽ bị thu hồi. Người dùng phải đổi mật khẩu khi đăng nhập lại.</p><div class="dialog-actions"><button type="button" data-close="reset-dialog">Hủy</button><button type="submit" class="primary" id="reset-go">Xác nhận đặt lại</button></div><p id="reset-msg" class="message" role="alert"></p></form></dialog>
+<div id="stock-quick" role="group" aria-label="Thao tác nhanh" hidden>
+  <strong></strong>
+  <button data-quick="copy" title="Sao chép mã SAP">Copy SAP</button>
+  <button data-quick="request">Yêu cầu</button><button data-quick="history">Lịch sử</button>
+  <button data-quick="add" title="Thêm vào giỏ">+ Giỏ</button>
+</div>
+<div id="photo-hover" hidden><img alt=""><strong></strong></div>
+<div id="stock-hints" role="listbox" aria-label="Vật tư gợi ý" hidden></div>
+<dialog id="excel-paste" aria-labelledby="paste-title">
+  <div class="dialog-header"><h2 id="paste-title">Dán danh sách Excel</h2><button data-close="excel-paste" aria-label="Đóng">×</button></div>
+  <label for="excel-column">Chọn cột chứa mã SAP</label><select id="excel-column"></select>
+  <label class="check-label"><input type="checkbox" id="excel-header"> Bỏ dòng tiêu đề</label>
+  <p id="excel-preview"></p><div class="dialog-actions"><button data-close="excel-paste">Hủy</button><button class="primary" id="excel-apply">Tra cứu</button></div>
+</dialog>
+<dialog id="cart-dialog" class="ops-dialog" aria-labelledby="cart-title">
+  <div class="dialog-header"><h2 id="cart-title">Giỏ yêu cầu vật tư</h2><button data-close="cart-dialog" aria-label="Đóng">×</button></div>
+  <div id="cart-lines"></div>
+  <label for="cart-note">Ghi chú chung</label><textarea id="cart-note" rows="2" maxlength="500"></textarea>
+  <p id="cart-summary" role="status"></p><p class="message" id="cart-error" role="alert"></p>
+  <div class="dialog-actions"><button data-close="cart-dialog">Tiếp tục chọn</button><button id="cart-send" class="primary">Gửi cả giỏ</button></div>
+</dialog>
+<dialog id="slip-dialog" class="ops-dialog" aria-labelledby="slip-title">
+  <div class="dialog-header"><h2 id="slip-title">Phiếu cấp phát</h2><button data-close="slip-dialog" aria-label="Đóng">×</button></div>
+  <section id="slip-content"></section><p id="slip-error" class="message" role="alert"></p>
+  <div class="dialog-actions"><button data-close="slip-dialog">Đóng</button><button id="slip-print">In phiếu QR</button><button id="slip-approve" class="primary" hidden></button></div>
+</dialog>
+<dialog id="system-dialog" class="ops-dialog" aria-labelledby="system-title">
+  <div class="dialog-header"><h2 id="system-title">Trạng thái hệ thống</h2><button data-close="system-dialog" aria-label="Đóng">×</button></div>
+  <strong id="connection-summary"></strong><p id="sync-summary"></p>
+  <section id="online-panel" hidden><h3>Tài khoản trực tuyến</h3><p class="muted">Có kết nối trong 90 giây gần nhất. Ngắt phiên sẽ đăng xuất tài khoản trên mọi thiết bị.</p><div id="online-list"></div></section>
+  <div class="dialog-actions"><button data-close="system-dialog">Đóng</button><button id="check-server" class="primary">Kiểm tra lại</button></div>
+</dialog>
+</body>
+</html>

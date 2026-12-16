@@ -1,0 +1,26 @@
+{
+  "id": "/",
+  "name": "Trung tâm Vật tư",
+  "short_name": "Trung tâm Vật tư",
+  "description": "Tra cứu tồn kho và yêu cầu vật tư · BNT Works",
+  "lang": "vi",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#10475a",
+  "background_color": "#f1f5f9",
+  "icons": [
+    {
+      "src": "/app-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/app-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

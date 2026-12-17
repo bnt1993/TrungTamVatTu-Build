@@ -1,16 +1,23 @@
-# Trung tâm Vật tư 3.7.5 · Windows x64
+# Trung tâm Vật tư 3.7.6 · Windows x64
 
 Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-374.md) trước khi nâng cấp máy chính. Tài liệu cũng có trong mục Artifacts của bản đóng gói.
 
 [Tải hướng dẫn User V3.7.2 có hình minh họa (PDF)](docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.7.2.pdf)
 
-## Tra cứu tồn kho và đơn giá trong V3.7.5
+## Tra cứu tồn kho trong V3.7.6
 
-- Trong **Tra cứu tồn kho**, dán một cột Excel vào **Mã SAP**, **Tên / mô tả vật tư**, **Mã phụ tùng** hoặc **BM No**. Mỗi ô nhận tối đa 100 giá trị khác nhau. Trong một ô chỉ cần khớp một dòng. Khi nhập nhiều ô, vật tư phải thỏa tất cả các ô. Nếu dán nhiều cột cùng lúc, chọn cột cần dùng.
+- Chọn **SAP** (mặc định), **Tên**, **Mã** (mã phụ tùng) hoặc **BM No**. Nhập từ khóa hoặc dán một cột Excel, tối đa 100 giá trị khác nhau. Đổi lựa chọn sẽ tìm lại cùng nội dung theo trường vừa chọn. Khi dán nhiều cột, chọn cột cần dùng.
+- **Xóa tìm kiếm** đưa ô nhập về SAP. Khi tìm lại lượt tra cứu cũ có nhiều trường, các điều kiện còn lại nằm dưới ô tìm kiếm. Nhấn dấu × để bỏ từng điều kiện.
+- Kéo vạch bên phải tiêu đề cột hoặc dùng Tab đến vạch và nhấn ← hoặc →. Độ rộng được lưu theo tài khoản trên trình duyệt đang dùng. Nhấn **Đặt lại độ rộng** để trở về mặc định.
+- Màu mã SAP so với điểm đặt hàng lại gồm xanh lá ↑ khi cao hơn, vàng = khi bằng, cam ↓ khi thấp hơn và đỏ × khi hết hàng. Bảng vẫn dùng được khi tắt hiệu ứng chuyển động.
+- Chọn **Xuất Excel** để tải kết quả theo bộ lọc. Đã bỏ nút CSV. Trong **Nhật ký hoạt động**, có thể lăn chuột trực tiếp trên bảng và cuộn tiếp xuống lịch sử thay đổi yêu cầu.
+
+## Đơn giá
+
 - Quản trị toàn kho mở **Nhập dữ liệu → Nhập dữ liệu giá → Tải mẫu giá**. Nhập **Mã SAP** dạng văn bản để giữ số 0 đầu, **Giá** dạng số không âm cùng một loại tiền. File chỉ gồm hai cột.
 - **Nhập giá** cập nhật theo mã SAP. Mọi vị trí và đơn vị tính của cùng mã SAP dùng chung một giá, không quy đổi đơn vị. Các mã khác giữ nguyên giá cũ. Nếu có giá âm, thiếu giá hoặc giá xung đột, ứng dụng từ chối cả lần nhập. Chỉ quản trị toàn kho có thể tải lại phiên nhập giá.
 - Quản trị được xem giá. Để cấp quyền cho Thủ kho hoặc User, mở **Tài khoản & phân quyền**, sửa tài khoản, tích **Xem giá và xuất giá trị vật tư** rồi lưu. Khi quyền thay đổi, người dùng cần đăng nhập lại. Phạm vi kho được giữ nguyên.
-- Người có quyền thấy **Giá/ĐVT** cuối bảng. Excel và CSV xuất theo bộ lọc có thêm **Giá/ĐVT** và **Tổng giá trị** bằng đơn giá nhân với số lượng từng dòng. Nếu chưa có giá, bảng hiện dấu gạch ngang và tệp xuất để trống cả hai ô. Giá bằng 0 vẫn được tính.
+- Người có quyền thấy **Giá/ĐVT** cuối bảng. Tệp Excel xuất theo bộ lọc có thêm **Giá/ĐVT** và **Tổng giá trị** bằng đơn giá nhân với số lượng từng dòng. Nếu chưa có giá, bảng hiện dấu gạch ngang và tệp xuất để trống cả hai ô. Giá bằng 0 vẫn được tính.
 
 ## Thay đổi trong V3.7.4
 
@@ -34,6 +41,6 @@ Dùng Node.js 22, Rust stable MSVC, Windows SDK, Perl và .NET 8. Chạy `npm ci
 
 ## Đóng gói trên CircleCI
 
-- Dự án dùng nhánh main, workflow desktop-375, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
+- Dự án dùng nhánh main, workflow desktop-376, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
 - Chạy kiểm thử khôi phục trên dữ liệu giả, kiểm thử API và Excel, xác minh phiên bản, thử khởi động và chuyển thư mục với hai hồ sơ thử nghiệm.
-- Khi thành công, mở Artifacts → V3.7.5-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt và RECOVERY-374.md. Bản Desktop cần WebView2 trên Windows và chưa ký số.
+- Khi thành công, mở Artifacts → V3.7.6-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt và RECOVERY-374.md. Bản Desktop cần WebView2 trên Windows và chưa ký số.

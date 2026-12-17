@@ -166,12 +166,12 @@ function inventoryOperations(){
   function chooseHint(index){
     const r=hintRows[index];if(!r)return;
     hideHints();hintInput=null;
-    $('f-sap').value=r.material;$('f-exact').checked=true;page=1;load();
+    setSearch('sap',r.material,true);page=1;load();
   }
   function stock(data){
     lastSync=data.last.at||'';checkSync();
     const input=hintInput;
-    if(!input||document.activeElement!==input||!input.value.trim()||!data.rows.length||tabId!=='st'||input.value.trim().includes('\n')||(input.id==='f-sap'&&/[,;\s]/.test(input.value.trim())))return;
+    if(!input||document.activeElement!==input||!input.value.trim()||!data.rows.length||tabId!=='st'||input.value.trim().includes('\n')||(searchMode()==='sap'&&/[,;\s]/.test(input.value.trim())))return;
     hintRows=Array.from(new Map(data.rows.map(r=>[r.material,r])).values()).slice(0,6);
     hints.innerHTML=hintRows.map((r,i)=>'<button type="button" role="option" tabindex="-1" id="hint-'+i+'" data-hint="'+i+'"><b>'+esc(r.material)+'</b><span>'+esc(r.descr||'—')+'</span><small>'+esc(r.part_no||'')+'</small></button>').join('');
     const box=input.getBoundingClientRect();
@@ -181,7 +181,8 @@ function inventoryOperations(){
   }
   hints.onmousedown=e=>e.preventDefault();
   hints.onclick=e=>{const b=e.target.closest('[data-hint]');if(b)chooseHint(Number(b.dataset.hint));};
-  for(const input of [$('f-sap'),$('f-name'),$('f-part_no')]){
+  {
+    const input=searchBox;
     input.setAttribute('aria-controls','stock-hints');input.setAttribute('aria-autocomplete','list');input.autocomplete='off';
     input.addEventListener('input',()=>{hideHints();hintInput=input;});
     input.addEventListener('blur',()=>{hideHints();hintInput=null;});
@@ -217,7 +218,7 @@ function inventoryOperations(){
     }
     if($('excel-paste').open)$('excel-paste').close();
     hideHints();hintInput=null;
-    const target=$('f-'+pasteField);
+    const target=searchBox;
     target.value=values.join('\n');
     target.scrollTop=0;
     if(pasteField==='sap')$('f-exact').checked=true;
@@ -231,10 +232,11 @@ function inventoryOperations(){
   }
   $('excel-column').onchange=$('excel-header').onchange=previewValues;
   $('excel-apply').onclick=applyValues;
-  for(const [key,field] of Object.entries(stockFields)){
-    const input=$('f-'+key);
+  {
+    const input=searchBox;
     input.title='Dán cột Excel, mỗi dòng một giá trị. Tối đa 100 giá trị khác nhau.';
     input.addEventListener('paste',e=>{
+      const key=searchMode(),field=stockFields[key];
       const raw=e.clipboardData?.getData('text/plain')||'';
       if(!/[\n\r\t]/.test(raw))return;
       e.preventDefault();

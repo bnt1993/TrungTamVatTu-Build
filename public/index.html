@@ -150,27 +150,33 @@
   </form>
 </dialog>
 <section id="st">
-      <div class="page-heading"><div><h1>Tra cứu tồn kho</h1><p class="muted" id="scope-label"></p></div><p id="last" class="status-line" role="status"><span class="status-dot"></span> Đang kiểm tra dữ liệu…</p><div class="actions"><button id="cart-open" class="compact" hidden>Giỏ <b id="cart-count">0</b></button><button id="refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button><a class="button" id="csv" href="/api/stock.csv">CSV</a><a class="button primary" id="xlsx" href="/api/stock.xlsx"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg> Xuất Excel</a></div></div>
+      <div class="page-heading"><div><h1>Tra cứu tồn kho</h1><p class="muted" id="scope-label"></p></div><p id="last" class="status-line" role="status"><span class="status-dot"></span> Đang kiểm tra dữ liệu…</p><div class="actions"><button id="cart-open" class="compact" hidden>Giỏ <b id="cart-count">0</b></button><button id="refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button><a class="button primary" id="xlsx" href="/api/stock.xlsx"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg> Xuất Excel</a></div></div>
       <section class="surface inventory" aria-label="Tra cứu vật tư">
         <div class="stock-search-panel">
-          <div class="section-header"><div><h2>Tìm vật tư</h2></div><button id="clear" class="compact">Xóa tìm kiếm</button></div>
-          <div class="filter-grid stock-filter-grid">
-            <div class="wide">
-              <label for="f-sap">Mã SAP <small id="count-sap"></small></label>
-              <textarea id="f-sap" rows="1" placeholder="Mã SAP hoặc cột Excel"></textarea>
-              <label class="check-label"><input type="checkbox" id="f-exact"> Khớp chính xác mã SAP</label>
+          <div class="stock-tools">
+            <div class="search-by">
+              <span id="search-by-label">Tìm theo</span>
+              <div id="search-modes" role="radiogroup" aria-labelledby="search-by-label">
+                <label><input type="radio" name="stock-mode" value="sap" checked><span>SAP</span></label>
+                <label><input type="radio" name="stock-mode" value="name"><span>Tên</span></label>
+                <label title="Mã phụ tùng"><input type="radio" name="stock-mode" value="part_no" aria-label="Mã phụ tùng"><span>Mã</span></label>
+                <label><input type="radio" name="stock-mode" value="equipment"><span>BM No</span></label>
+              </div>
             </div>
-            <button id="mobile-stock-filters" class="mobile-disclosure" type="button" aria-controls="stock-extra-filters" aria-expanded="false">Bộ lọc bổ sung <span aria-hidden="true">▾</span></button>
-            <div id="stock-extra-filters" class="stock-extra-filters mobile-collapsible">
-              <div class="wide"><label for="f-name">Tên / mô tả vật tư <small id="count-name"></small></label><textarea id="f-name" rows="1" placeholder="Tên hoặc cột Excel"></textarea></div>
-              <div class="wide"><label for="f-part_no">Mã phụ tùng <small id="count-part_no"></small></label><textarea id="f-part_no" rows="1" placeholder="Mã hoặc cột Excel"></textarea></div>
-              <div class="wide"><label for="f-equipment">BM No <small id="count-equipment"></small></label><textarea id="f-equipment" rows="1" placeholder="BM No hoặc cột Excel"></textarea></div>
-              <div class="wide"><label for="f-reorder">Điểm đặt hàng lại</label><select id="f-reorder">
+            <div class="search-value">
+              <div class="search-options">
+                <label for="f-search"><span id="search-label">Mã SAP</span> <small id="search-count"></small></label>
+                <label class="check-label" id="exact-option"><input type="checkbox" id="f-exact"> Khớp chính xác</label>
+              </div>
+              <textarea id="f-search" rows="1" placeholder="Nhập mã SAP hoặc dán cột Excel" spellcheck="false"></textarea>
+            </div>
+            <div class="reorder-filter"><label for="f-reorder">Điểm đặt hàng lại</label><select id="f-reorder">
                 <option value="">Tất cả</option><option value="above">Tồn trên ngưỡng</option><option value="equal">Tồn bằng ngưỡng</option>
                 <option value="below">Tồn dưới ngưỡng</option><option value="zero">Tồn bằng 0</option><option value="unset">Chưa có ngưỡng</option>
-              </select></div>
-            </div>
+            </select></div>
+            <button id="clear" class="compact" type="button">Xóa tìm kiếm</button>
           </div>
+          <div id="restored-filters" hidden></div>
         </div>
         <div class="stock-results-panel">
           <div class="stock-table-meta">
@@ -181,6 +187,7 @@
               <li id="stock-level-below" data-stock-level="below">Dưới điểm đặt hàng lại</li>
               <li id="stock-level-zero" data-stock-level="zero">Tồn bằng 0</li>
             </ul>
+            <button type="button" class="compact" id="reset-widths" hidden>Đặt lại độ rộng</button>
           </div>
           <div id="stock-msg" class="message" role="status"></div>
           <p class="mobile-table-hint muted" id="stock-mobile-hint">Vuốt trong bảng để xem thêm dòng và cột.</p>
@@ -338,7 +345,7 @@
       <div class="surface user-import"><div class="section-header"><div><h2>Nhập danh sách nhân viên</h2><p>Tạo mới hoặc cập nhật theo ID. Kiểm tra cột Khu vực và quyền truy cập trước khi nhập.</p></div><a class="button" href="/api/users/template.xlsx"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg> Tải file mẫu</a></div><div class="row"><input id="us-f" type="file" accept=".xlsx,.xls" aria-label="File danh sách nhân viên"><button class="primary" id="us-go">Nhập danh sách</button></div><p class="muted">Tài khoản mới dùng mật khẩu tạm 00000000 nếu để trống cột mật khẩu. Người dùng phải đổi mật khẩu ở lần đăng nhập đầu tiên.</p><p class="message" id="us-msg" role="alert"></p><div id="us-rep"></div></div>
       <div class="surface"><div class="section-header"><div><h2>Danh sách tài khoản</h2><p id="user-count"></p></div><input id="user-search" placeholder="Tìm ID hoặc tên…" aria-label="Tìm tài khoản"></div><p class="message" id="u-msg" role="alert"></p><div class="table-scroll"><table><thead><tr><th>ID</th><th>Họ tên</th><th>Chức danh</th><th>Phạm vi bin</th><th>Phân quyền</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="u-body"></tbody></table></div></div>
     </section>
-    <section id="audit" hidden><div class="page-heading"><div><div class="eyebrow">QUẢN TRỊ HỆ THỐNG</div><h1>Nhật ký hoạt động</h1><p class="muted">100 hoạt động gần nhất.</p></div><button id="audit-refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button></div><div class="surface"><p class="message" id="audit-msg" role="alert"></p><div class="table-scroll"><table><thead><tr><th>Thời gian</th><th>Tài khoản</th><th>Thao tác</th><th>Đối tượng</th></tr></thead><tbody id="audit-rows"></tbody></table></div></div>
+    <section id="audit" hidden><div class="page-heading"><div><div class="eyebrow">QUẢN TRỊ HỆ THỐNG</div><h1>Nhật ký hoạt động</h1><p class="muted">100 hoạt động gần nhất.</p></div><button id="audit-refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button></div><div class="surface"><p class="message" id="audit-msg" role="alert"></p><div class="table-scroll" id="audit-scroll" tabindex="0" role="region" aria-label="Nhật ký hoạt động"><table><thead><tr><th>Thời gian</th><th>Tài khoản</th><th>Thao tác</th><th>Đối tượng</th></tr></thead><tbody id="audit-rows"></tbody></table></div></div>
 <details class="surface" id="request-log"><summary>Lịch sử thay đổi yêu cầu</summary>
 <form id="log-search"><label for="log-id">ID yêu cầu</label><input id="log-id" type="number" min="1" placeholder="100 thay đổi mới nhất"><button>Tra cứu</button></form>
 <div id="log-results" aria-live="polite"></div></details></section>

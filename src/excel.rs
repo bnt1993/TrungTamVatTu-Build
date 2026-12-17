@@ -54,25 +54,60 @@ fn serial_date(n:f64,date1904:bool)->Option<String>{if !n.is_finite()||n<0.||n>2
 pub fn quantity(input:&str)->Option<f64>{
     let mut s=input.trim().replace('\u{a0}'," ");let mut neg=false;
     if s.starts_with('(')&&s.ends_with(')'){neg=true;s=s[1..s.len()-1].trim().to_owned()}else if s.ends_with('-'){neg=true;s.pop();s=s.trim().into()}else if s.starts_with('-')||s.starts_with('+'){neg=s.starts_with('-');s.remove(0);}
-    let re=|p:&str|Regex::new(p).unwrap();
-    if s.contains(' '){if !re(r"^\d{1,3}( \d{3})+([.,]\d+)?$").is_match(&s){return None}s=s.replace(' ',"")}
-    if !re(r"^\d+([.,]\d+)*$").is_match(&s){return None}
+    // Cache the fixed patterns. Keep number parsing independent of workbook size.
+    macro_rules! pattern {
+        ($re:literal) => {{
+            static RE: std::sync::LazyLock<Regex>=std::sync::LazyLock::new(||Regex::new($re).expect("fixed number regex"));
+            &*RE
+        }};
+    }
+    let spaced=pattern!(r"^\d{1,3}( \d{3})+([.,]\d+)?$");
+    let numeric=pattern!(r"^\d+([.,]\d+)*$");
+    let commas=pattern!(r"^\d{1,3}(,\d{3})+$");
+    let dots=pattern!(r"^\d{1,3}(\.\d{3})+$");
+    if s.contains(' '){if !spaced.is_match(&s){return None}s=s.replace(' ',"")}
+    if !numeric.is_match(&s){return None}
     match(s.rfind(','),s.rfind('.')){
-        (Some(c),Some(d))=>{let (decimal,group)=if c>d{(',', '.')}else{('.', ',')};let p:Vec<_>=s.split(decimal).collect();let pat=if group=='.'{r"^\d{1,3}(\.\d{3})+$"}else{r"^\d{1,3}(,\d{3})+$"};if p.len()!=2||!re(pat).is_match(p[0]){return None}s=format!("{}.{}",p[0].replace(group,""),p[1]);}
-        (Some(_),None)=>{if re(r"^\d{1,3}(,\d{3})+$").is_match(&s)&&!s.starts_with("0,"){s=s.replace(',',"")}else if s.matches(',').count()==1{s=s.replace(',',".")}else{return None}},
-        (None,Some(_)) if s.matches('.').count()>1=>{if !re(r"^\d{1,3}(\.\d{3})+$").is_match(&s){return None}s=s.replace('.',"")},_=>{}
+        (Some(c),Some(d))=>{let (decimal,group)=if c>d{(',', '.')}else{('.', ',')};let p:Vec<_>=s.split(decimal).collect();let pat=if group=='.'{dots}else{commas};if p.len()!=2||!pat.is_match(p[0]){return None}s=format!("{}.{}",p[0].replace(group,""),p[1]);}
+        (Some(_),None)=>{if commas.is_match(&s)&&!s.starts_with("0,"){s=s.replace(',',"")}else if s.matches(',').count()==1{s=s.replace(',',".")}else{return None}},
+        (None,Some(_)) if s.matches('.').count()>1=>{if !dots.is_match(&s){return None}s=s.replace('.',"")},_=>{}
     }
     let n=s.parse::<f64>().ok()? * if neg{-1.}else{1.};if n.is_finite()&&n.abs()<=1e15{Some(n)}else{None}
 }
 fn qty(d:&Data)->Option<f64>{match d{Data::Int(x)=>Some(*x as f64),Data::Float(x)=>Some(*x),_=>quantity(&cell_text(d))}.filter(|x|x.is_finite()&&x.abs()<=1e15)}
 // Bound decompressed ZIP size BEFORE loading an XLSX; legacy XLS is still size-limited.
+fn validate_archive<R:std::io::Read+std::io::Seek>(z:&mut zip::ZipArchive<R>,mut budget:u64)->Result<()> {
+    use std::io::{Read,copy,sink};
+    let too_large=||Error::new(413,"File Excel sau giải nén quá lớn.");
+    let mut names=std::collections::HashSet::new();
+    let mut types=false;
+    for i in 0..z.len(){
+        let f=z.by_index(i).map_err(|_|Error::bad("Không đọc được thành phần Excel."))?;
+        let name=f.name().to_ascii_lowercase();
+        if f.enclosed_name().is_none() || name.contains('\\') || !names.insert(name.clone())
+            || name.split('/').any(|p|matches!(p,".."|"."|"activex"|"embeddings"|"macrosheets"))
+            || name.ends_with("vbaproject.bin") || name.ends_with(".exe") || name.ends_with(".dll") {
+            return Err(Error::bad("Chỉ nhận bảng Excel dữ liệu, không có macro hoặc đối tượng nhúng."));
+        }
+        types |= name=="[content_types].xml";
+        let expected=f.size();
+        if expected>budget {return Err(too_large())}
+        // Count bytes produced by the decoder, including the shared string table.
+        let n=copy(&mut f.take(budget+1),&mut sink()).map_err(|_|Error::bad("Thành phần Excel bị lỗi."))?;
+        budget=budget.checked_sub(n).ok_or_else(too_large)?;
+        if n!=expected{return Err(Error::bad("Kích thước thành phần Excel không khớp."))}
+    }
+    if !types || !names.contains("xl/workbook.xml"){return Err(Error::bad("Thiếu cấu trúc XLSX."))}
+    Ok(())
+}
+
 fn check_book(buf:&[u8])->Result<()>{
     if buf.len()<8||buf.len()>30*1024*1024{return Err(Error::bad("File trống hoặc vượt 30 MB."))}
+    crate::scan::check(buf)?;
     if buf.starts_with(b"PK"){
         let mut z=zip::ZipArchive::new(Cursor::new(buf)).map_err(|_|Error::bad("File Excel không hợp lệ."))?;
         if z.len()>5000{return Err(Error::bad("File Excel quá phức tạp."))}
-        let mut total=0u64;
-        for i in 0..z.len(){let f=z.by_index(i).map_err(|_|Error::bad("File Excel lỗi."))?;total=total.saturating_add(f.size());if total>256*1024*1024{return Err(Error::new(413,"File Excel sau giải nén quá lớn."))}}
+        validate_archive(&mut z,256*1024*1024)?;
         Ok(())
     }else if buf.starts_with(&[0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1]){Ok(())}
     else{Err(Error::bad("Chỉ chấp nhận Excel .xlsx hoặc .xls hợp lệ."))}
@@ -237,3 +272,17 @@ pub fn excel(headers:&[&str],rows:&[Vec<Value>],sheet:&str)->Result<Vec<u8>>{
     if !headers.is_empty(){ws.autofilter(0,0,rows.len() as u32,(headers.len()-1) as u16)?;}Ok(book.save_to_buffer()?)
 }
 #[cfg(test)]mod tests{use super::*;#[test]fn qty_formats(){assert_eq!(quantity("1.234,50"),Some(1234.5));assert_eq!(quantity("123-"),Some(-123.));assert_eq!(quantity("1,23,45"),None);assert_eq!(quantity("0,125"),Some(0.125));}#[test]fn newline_normalization(){assert_eq!(cell_text(&Data::String("A\r\nB".into())),"A\nB");}#[test]fn dates(){assert_eq!(valid_date("31/12/2025").as_deref(),Some("2025-12-31"));assert_eq!(valid_date("31/02/2025"),None);}}
+
+#[test]
+fn archive_budget_and_active_content(){
+    use std::io::Write;
+    for (part,limit,ok) in [("xl/sharedStrings.xml",12,true),("xl/sharedStrings.xml",11,false),("xl/vbaProject.bin",12,false)]{
+        let mut z=zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for path in ["[Content_Types].xml","xl/workbook.xml",part]{
+            z.start_file(path,zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(b"test").unwrap();
+        }
+        let mut book=zip::ZipArchive::new(z.finish().unwrap()).unwrap();
+        assert_eq!(validate_archive(&mut book,limit).is_ok(),ok);
+    }
+}

@@ -14,6 +14,27 @@ fn xml(zip:&mut Archive<'_>,name:&str)->Result<String>{
 fn attr(e:&BytesStart<'_>,key:&[u8],rd:&Reader<&[u8]>)->Option<String>{
     e.attributes().flatten().find(|a|a.key.as_ref()==key).and_then(|a|a.decode_and_unescape_value(rd.decoder()).ok()).map(|s|s.into_owned())
 }
+fn resolve_target(target:&str)->Result<String>{
+    let mut parts=if target.starts_with('/') {vec![]} else {vec!["xl"]};
+    for part in target.split('/') {
+        match part {
+            "."|""=>continue,
+            ".."=>{parts.pop().ok_or_else(||Error::bad("Đường dẫn trang tính ngoài workbook."))?;},
+            p if p.contains('\\')||p.contains(':')=>return Err(Error::bad("Đường dẫn trang tính không hợp lệ.")),
+            p=>parts.push(p),
+        }
+    }
+    Ok(parts.join("/"))
+}
+
+#[test]
+fn workbook_relationships() {
+    for path in ["worksheets/./sheet1.xml","../xl/worksheets/sheet1.xml","/xl/worksheets/sheet1.xml"]{
+        assert_eq!(resolve_target(path).unwrap(),"xl/worksheets/sheet1.xml");
+    }
+    assert_eq!(resolve_target("../worksheets/sheet1.xml").unwrap(),"worksheets/sheet1.xml");
+    assert!(resolve_target("../../outside.xml").is_err());
+}
 fn coord(s:&str)->Option<(usize,usize)>{
     let mut col=0usize;let mut n=0usize;for b in s.bytes(){if !b.is_ascii_uppercase(){break}col=col.checked_mul(26)?.checked_add((b-b'A'+1)as usize)?;n+=1}
     let row=s.get(n..)?.parse::<usize>().ok()?;Some((row.checked_sub(1)?,col.checked_sub(1)?))
@@ -35,7 +56,7 @@ impl Meta{
         }}
         let mut targets=HashMap::new();let mut rd=Reader::from_str(&rel);
         loop{match rd.read_event().map_err(Error::internal)?{
-            Event::Start(e)|Event::Empty(e) if e.local_name().as_ref()==b"Relationship"=>if let(Some(id),Some(target))=(attr(&e,b"Id",&rd),attr(&e,b"Target",&rd)){if attr(&e,b"TargetMode",&rd).as_deref()!=Some("External"){targets.insert(id,if target.starts_with('/') {target.trim_start_matches('/').to_owned()}else{format!("xl/{target}")});}},
+            Event::Start(e)|Event::Empty(e) if e.local_name().as_ref()==b"Relationship"=>if let(Some(id),Some(target))=(attr(&e,b"Id",&rd),attr(&e,b"Target",&rd)){if attr(&e,b"TargetMode",&rd).as_deref()!=Some("External"){targets.insert(id,resolve_target(&target)?);}},
             Event::Eof=>break,_=>{}
         }}
         let mut masks=HashMap::new();let mut xf=vec![];let mut in_xfs=false;

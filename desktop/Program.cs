@@ -31,6 +31,7 @@ internal static class Program
         try
         {
             Directory.CreateDirectory(home);
+            WarehouseSecurity.Protect(home);
             using var window = new InventoryWindow(home, test, signal);
             Application.Run(window);
             return window.Result;
@@ -97,6 +98,7 @@ internal sealed class LocalServer : IDisposable
             }
             start.Environment["APP_ORIGIN"] = secureOrigin;
             start.Environment["COOKIE_SECURE"] = "1";
+            start.Environment["TRUST_PROXY"] = "1";
             start.Environment["WEB_PUSH_KEY_FILE"] = keyFile;
         }
         else if (host) start.Environment.Remove("APP_ORIGIN");
@@ -314,7 +316,7 @@ internal sealed partial class InventoryWindow : Form
         test = smoke;
         Result = test ? 1 : 0;
         config = Path.Combine(home, "connection.txt");
-        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.6";
+        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.7";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize = new Size(740, 540);
         Size = new Size(1280, 840);
@@ -346,11 +348,15 @@ internal sealed partial class InventoryWindow : Form
         FormClosed += (_, _) => { checkInbox.Dispose(); preview?.Dispose(); StopTray(); view.Dispose(); server.Dispose(); serverOwner?.Dispose(); };
     }
 
+    static bool WarehouseUrl(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
+        uri.UserInfo == "" && uri.AbsolutePath == "/" && uri.Query == "" && uri.Fragment == "" && uri.Host != "";
+
     bool ChooseConnection()
     {
         using var box = new Form
         {
-            Text = "Kết nối kho vật tư · V3.7.6", Font = new Font("Segoe UI", 10),
+            Text = "Kết nối kho vật tư · V3.7.7", Font = new Font("Segoe UI", 10),
             ClientSize = new Size(568, 534), AutoScroll = true, StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
         };
@@ -361,22 +367,21 @@ internal sealed partial class InventoryWindow : Form
         };
         Label Help(string text, int y, int height) => new Label { Text = text, Left = 42, Top = y, Width = 500, Height = height };
         var remote = Mode("Máy trạm · Kết nối kho hiện có", 12, wasRemote);
-        var address = new ComboBox { Left = 42, Top = 48, Width = 353, Text = wasRemote ? old : "", DropDownStyle = ComboBoxStyle.DropDown };
-        var scan = new Button { Text = "Tìm trong LAN", Left = 404, Top = 46, Width = 136, Height = 32 };
-        var hint = Help("Nhập địa chỉ HTTPS hoặc chọn đúng máy chủ do quản trị viên cung cấp.", 85, 54);
+        var address = new TextBox { Left = 42, Top = 48, Width = 498, Text = wasRemote ? old : "", PlaceholderText = "https://kho.example.com" };
+        var hint = Help("Nhập địa chỉ HTTPS do IT cấp. Địa chỉ HTTP và tìm máy tự động qua LAN đã ngừng hỗ trợ.", 85, 54);
         var host = Mode("Máy chính · Chia sẻ kho của máy này trong LAN", 142, old == "host");
-        var hostHelp = Help("Chỉ bật trên một máy trong mạng tin cậy. Máy trạm truy cập qua HTTP cổng 3000. Dùng kho chung trên ổ đĩa máy chủ.", 176, 64);
+        var hostHelp = Help("Cần proxy HTTPS tới 127.0.0.1:3000 và biến BNT_HTTPS_ORIGIN do IT cấu hình trên máy chính.", 176, 64);
         var auto = new CheckBox { Left = 42, Top = 239, Width = 500, Height = 30, Text = "Chạy nền khi đăng nhập Windows", Checked = !File.Exists(Path.Combine(profileRoot,"manual-start")) };
         var path = new TextBox { Left = 42, Top = 309, Width = 395, Text = CustomBackupFolder, PlaceholderText = "Mặc định lưu trong thư mục kho / SaoLuu" };
         var choose = new Button { Left = 444, Top = 305, Width = 96, Height = 33, Text = "Chọn…" };
         var local = Mode("Chạy riêng trên máy này", 358, old == "local");
         var info = Help("Mở cùng kho trên ổ đĩa máy này, không chia sẻ mạng. Chọn Máy trạm nếu máy chủ đã chạy ở phiên Windows khác.", 395, 65);
         var ok = new Button { Text = "Tiếp tục", Left = 399, Top = 471, Width = 142, Height = 40 };
-        box.Controls.AddRange(new Control[] { remote,address,scan,hint,host,hostHelp,auto,Help("Thư mục sao lưu mỗi 24 giờ · có thể nhập đường dẫn mạng",275,30),path,choose,local,info,ok });
+        box.Controls.AddRange(new Control[] { remote,address,hint,host,hostHelp,auto,Help("Thư mục sao lưu mỗi 24 giờ · có thể nhập đường dẫn mạng",275,30),path,choose,local,info,ok });
         box.AcceptButton = ok;
         void Toggle()
         {
-            scan.Enabled = address.Enabled = remote.Checked;
+            address.Enabled = remote.Checked;
             auto.Enabled = path.Enabled = choose.Enabled = host.Checked;
         }
         Toggle();
@@ -387,35 +392,16 @@ internal sealed partial class InventoryWindow : Form
             using var picker = new FolderBrowserDialog { Description = "Chọn thư mục sao lưu được phân quyền", UseDescriptionForTitle = true };
             if (picker.ShowDialog(box) == DialogResult.OK) path.Text = picker.SelectedPath;
         };
-        async Task Scan()
-        {
-            scan.Enabled = false;
-            hint.Text = "Đang tìm máy chính trong mạng…";
-            try
-            {
-                var servers = await WarehouseHost.Discover();
-                if (box.IsDisposed || !remote.Checked) return;
-                address.Items.Clear();
-                foreach (var item in servers) address.Items.Add(item);
-                if (servers.Length == 1 && address.Text == "") address.SelectedIndex = 0;
-                hint.Text = servers.Length == 0 ? "Chưa thấy máy chính. Nhập địa chỉ thủ công, ví dụ http://192.168.1.10:3000"
-                    : $"Tìm thấy {servers.Length} máy. Kiểm tra địa chỉ với thủ kho trước khi kết nối.";
-            }
-            catch (Exception) { if (!box.IsDisposed) hint.Text = "Không tìm tự động được. Hãy nhập địa chỉ máy chủ."; }
-            finally { if (!box.IsDisposed) scan.Enabled = remote.Checked; }
-        }
-        box.Shown += async (_, _) => { if (remote.Checked && old == "") await Scan(); };
-        scan.Click += async (_, _) => await Scan();
         ok.Click += (_, _) =>
         {
             string choice = host.Checked ? "host" : "local";
             if (remote.Checked)
             {
                 if (!Uri.TryCreate(address.Text.Trim(), UriKind.Absolute, out var uri) ||
-                    !(uri.Scheme == "https" || uri.Scheme == "http") || uri.UserInfo != "" ||
+                    uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo != "" ||
                     uri.AbsolutePath != "/" || uri.Query != "" || uri.Fragment != "" || uri.Host == "")
                 {
-                    MessageBox.Show(box, "Nhập địa chỉ HTTP hoặc HTTPS của máy chủ, gồm cổng nếu có.");
+                    MessageBox.Show(box, "Nhập địa chỉ HTTPS của máy chủ, gồm cổng nếu có.");
                     return;
                 }
                 choice = uri.AbsoluteUri;
@@ -424,6 +410,11 @@ internal sealed partial class InventoryWindow : Form
             {
                 if (host.Checked)
                 {
+                    if (!WarehouseUrl(Environment.GetEnvironmentVariable("BNT_HTTPS_ORIGIN")?.Trim()))
+                    {
+                        MessageBox.Show(box, "IT cần cấu hình BNT_HTTPS_ORIGIN và proxy HTTPS trước khi chia sẻ kho.");
+                        return;
+                    }
                     string folder = path.Text.Trim();
                     if (folder.Length > 0 && !Path.IsPathFullyQualified(folder)) { MessageBox.Show(box,"Nhập đường dẫn thư mục sao lưu đầy đủ."); return; }
                     if (MessageBox.Show(box, "Máy này sẽ phục vụ dữ liệu qua LAN. Chỉ người được phép mới được đọc thư mục sao lưu. Tiếp tục?", "Máy chính",
@@ -454,6 +445,10 @@ internal sealed partial class InventoryWindow : Form
             string target = test ? (Environment.GetEnvironmentVariable("INVENTORY_TEST_HOST")=="1" ? "host" : "local") : File.ReadAllText(config).Trim();
             bool host=target=="host";
             bool local = target == "local" || host;
+            if (!local && !WarehouseUrl(target))
+                throw new IOException("Địa chỉ cũ không an toàn. Nhập địa chỉ HTTPS do IT cấp.");
+            if (host && !test && !WarehouseUrl(Environment.GetEnvironmentVariable("BNT_HTTPS_ORIGIN")?.Trim()))
+                throw new IOException("Cần BNT_HTTPS_ORIGIN và proxy HTTPS. Dữ liệu cũ vẫn được giữ.");
             if (local && !test)
             {
                 try { ClaimServer(); }
@@ -461,6 +456,9 @@ internal sealed partial class InventoryWindow : Form
                 string? selected = ResolveDataFolder();
                 if (selected == null) { Close(); return; }
                 home = selected;
+                if (!File.Exists(Path.Combine(home,"data.db"))) WarehouseSecurity.Protect(home);
+                foreach (var file in new[]{"data.db","data.db-wal","data.db-shm","push-private.key"})
+                    WarehouseSecurity.CheckPrivateFile(Path.Combine(home,file));
             }
             var configured = host && !test ? Environment.GetEnvironmentVariable("BNT_HTTPS_ORIGIN")?.Trim() : null;
             if (!string.IsNullOrEmpty(configured))
@@ -489,12 +487,6 @@ internal sealed partial class InventoryWindow : Form
             }
             if (host && test)
             {
-                using var end = new CancellationTokenSource();
-                var service = WarehouseHost.Advertise(end.Token);
-                var found = await WarehouseHost.Discover(true);
-                end.Cancel();
-                try { await service; } catch (OperationCanceledException) { }
-                if (!found.Contains(WarehouseHost.Address)) throw new IOException("Discovery test failed");
                 string snapshot = await WarehouseHost.Backup(home, BackupFolder, profileRoot);
                 if (new FileInfo(snapshot).Length == 0) throw new IOException("Empty backup");
                 for (int i = 0; i < 2; i++) await WarehouseHost.Backup(home, BackupFolder, profileRoot, true);
@@ -502,7 +494,7 @@ internal sealed partial class InventoryWindow : Form
                     throw new IOException("Missing automatic backups");
             }
             var core = view.CoreWebView2;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.6';");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.7';");
             if (local) await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryPhotoPicker=true;window.inventoryDataPicker=true;");
             if (!local)
             {
@@ -511,12 +503,16 @@ internal sealed partial class InventoryWindow : Form
                 try
                 {
                     using var info = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync(new Uri(url, "/health")));
-                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.6")
+                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.7")
                         Text += " · Máy chủ khác phiên bản, hãy cập nhật";
                 }
                 catch (Exception) { Text += " · Chưa xác định được phiên bản máy chủ"; }
             }
             core.Settings.IsStatusBarEnabled = false;
+            core.Settings.IsPasswordAutosaveEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;
+            core.Settings.AreDevToolsEnabled = false;
+            core.ServerCertificateErrorDetected += (_, e) => e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
             core.NavigationStarting += (_, e) =>
             {
                 if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var to) ||
@@ -528,7 +524,14 @@ internal sealed partial class InventoryWindow : Form
                 if (e.Uri == "https://zalo.me/0336503962")
                     Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
             };
-            core.DownloadStarting += (_, e) => e.Handled = false;
+            core.DownloadStarting += (_, e) =>
+            {
+                string source = e.DownloadOperation.Uri;
+                if (source.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)) source = source[5..];
+                e.Cancel = !Uri.TryCreate(source, UriKind.Absolute, out var from) ||
+                    from.GetLeftPart(UriPartial.Authority) != url.GetLeftPart(UriPartial.Authority) ||
+                    Path.GetExtension(e.ResultFilePath).ToLowerInvariant() is not (".xlsx" or ".csv");
+            };
             settings.Enabled = reload.Enabled = true;
             ConnectInbox(core, url, local);
             if (test)
@@ -543,6 +546,11 @@ internal sealed partial class InventoryWindow : Form
                     {
                         if (await core.ExecuteScriptAsync("window.inventoryDataPicker && !!document.querySelector('#choose-data-folder') && window.inventoryPhotoPicker === true && !!document.querySelector('#choose-photo-folder')") != "true")
                             throw new IOException("Missing photo folder picker");
+                        if (core.Settings.IsGeneralAutofillEnabled || core.Settings.IsPasswordAutosaveEnabled || core.Settings.AreDevToolsEnabled ||
+                            WarehouseUrl("http://warehouse.example") || !WarehouseUrl("https://warehouse.example") ||
+                            await core.ExecuteScriptAsync("!!document.querySelector('#u-scope') && !!document.querySelector('#issued-values')") != "true")
+                            throw new IOException("Unexpected security settings");
+                        WarehouseSecurity.CheckPrivateFile(Path.Combine(home, "data.db"));
                         if (host)
                         {
                             Hide();

@@ -1,8 +1,30 @@
-# Trung tâm Vật tư 3.7.6 · Windows x64
+# Trung tâm Vật tư 3.7.7 · Windows x64
 
-Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-374.md) trước khi nâng cấp máy chính. Tài liệu cũng có trong mục Artifacts của bản đóng gói.
+**Trước khi chọn Máy chính**, đọc [Hướng dẫn nâng cấp và vận hành V3.7.7](docs/HUONG-DAN-377.md). Máy trạm cần địa chỉ HTTPS đã xác minh. Máy chủ chỉ lắng nghe trên loopback. Chạy riêng trên máy này vẫn dùng được khi không có proxy.
 
-[Tải hướng dẫn User V3.7.2 có hình minh họa (PDF)](docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.7.2.pdf)
+Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-377.md) trước khi nâng cấp máy chính. Tài liệu cũng có trong mục Artifacts của bản đóng gói.
+
+[Tài liệu cũ V3.7.2, chỉ tham khảo hình minh họa (PDF)](docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.7.2.pdf)
+
+## Đối chiếu 15 mục kiểm tra trong V3.7.7
+
+| Mục | Thay đổi |
+|---|---|
+| H-01 | Kiểm tra phiên, quyền và tuyến trước khi đọc multipart. Hai lượt nhập đồng thời, giới hạn riêng cho yêu cầu nhẹ. Xác thực lại khi ghi. |
+| H-02 | Đếm dữ liệu giải nén thực tế trước khi đọc XLSX, kiểm tra đường dẫn, đối tượng nhúng và gọi AMSI trên Windows. |
+| H-03 | Ngừng dò tìm UDP và HTTP qua LAN. Máy chính dùng proxy HTTPS, cookie Secure và HSTS. |
+| H-04 | Băm trước giao dịch ghi cho người mới. Kiểm tra lại trạng thái từng ID trong giao dịch và yêu cầu nhập lại nếu xung đột. |
+| M-01 | Giới hạn theo IP, cặp IP với ID và tổng theo ID. Cấp mật khẩu tạm riêng cho từng người. |
+| M-02 | Kiểm tra quyền thư mục và tệp, kiểm tra EXE trước UAC, hỗ trợ ký Authenticode khi có chứng chỉ. IT vẫn phải xác nhận quyền và chữ ký tại nơi cài. |
+| M-03 | Giữ các trường trống của nhân viên hiện có, bỏ qua mật khẩu khi cập nhật Excel, xóa bản băm phụ không dùng. |
+| M-04 | Nhập trực tiếp tiền tố Bin, xác nhận riêng quyền toàn kho. |
+| M-05 | Giới hạn 1.000 phiếu không phân trang và 20.000 phiếu mỗi lần xuất, trả 413 nếu vượt. |
+| M-06 | Gỡ Express và Multer của Node, tách công cụ kiểm thử, đưa nguồn 3D vào repo, cố định phiên bản Rust, Node và .NET trong CI. |
+| L-01 | Gzip và ETag cho tài nguyên tĩnh. API nghiệp vụ vẫn trả no-store. |
+| L-02 | Dùng lại các mẫu nhận dạng chuỗi số. |
+| L-03 | Chuẩn hóa đường dẫn liên kết trong workbook. |
+| L-04 | Tắt lưu mật khẩu, tự điền và công cụ phát triển WebView2. Giới hạn tải xuống, chặn chứng chỉ lỗi. |
+| L-05 | Kiểm thử Máy chính qua loopback, sao lưu, thông báo và kho cục bộ khi đóng gói. Phát hành hướng dẫn V3.7.7. |
 
 ## Tra cứu tồn kho trong V3.7.6
 
@@ -29,7 +51,7 @@ Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-374.md) trư�
 
 ## Kiểm tra cục bộ
 
-Dùng Node.js 22, Rust stable MSVC, Windows SDK, Perl và .NET 8. Chạy `npm ci`, `npm run check`, `cargo test --release --locked` và `npm test`. Lệnh cuối biên dịch máy chủ rồi chạy API với SQLite tạm. Dùng `npm start` để chạy cục bộ tại http://127.0.0.1:31734, nhấn Enter để dừng. Đặt `DB_FILE` trỏ tới cơ sở dữ liệu phát triển riêng nếu cần lưu qua các lần dọn thư mục target.
+Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 8.0.428. Chạy `npm ci`, `npm run check`, `cargo test --release --locked` và `npm test`. Lệnh cuối biên dịch máy chủ rồi chạy API với SQLite tạm. Dùng `npm start` để chạy cục bộ tại http://127.0.0.1:31734, nhấn Enter để dừng. Đặt `DB_FILE` trỏ tới cơ sở dữ liệu phát triển riêng nếu cần lưu qua các lần dọn thư mục target.
 
 ## Các tính năng từ V3.7.3
 
@@ -41,6 +63,8 @@ Dùng Node.js 22, Rust stable MSVC, Windows SDK, Perl và .NET 8. Chạy `npm ci
 
 ## Đóng gói trên CircleCI
 
-- Dự án dùng nhánh main, workflow desktop-376, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
+- Dự án dùng nhánh main, workflow desktop-377, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
 - Chạy kiểm thử khôi phục trên dữ liệu giả, kiểm thử API và Excel, xác minh phiên bản, thử khởi động và chuyển thư mục với hai hồ sơ thử nghiệm.
-- Khi thành công, mở Artifacts → V3.7.6-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt và RECOVERY-374.md. Bản Desktop cần WebView2 trên Windows và chưa ký số.
+- Khi thành công, mở Artifacts → V3.7.7-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
+- Để tạo lại cảnh 3D, chạy npm ci rồi npm run build trong login-scene và đối chiếu public/login-3d.js. Cập nhật SHA-256 của các tệp thay đổi trong .circleci/source.json trước khi đẩy lên main.
+- CI ký máy chủ trước khi nhúng vào Desktop và ký EXE trước khi thử khởi động nếu môi trường Windows có chứng chỉ ký mã kèm khóa riêng trong CurrentUser/My và BNT_SIGN_THUMBPRINT. Bật BNT_REQUIRE_SIGNATURE=1 để dừng phát hành khi thiếu chứng chỉ. Nếu không cấu hình, gói chưa ký. Không đưa khóa riêng vào mã nguồn. Ảnh Windows, WebView2 và một số công cụ hệ thống vẫn phụ thuộc môi trường CI.

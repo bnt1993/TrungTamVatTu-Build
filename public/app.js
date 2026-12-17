@@ -58,7 +58,7 @@ function clearSession(){
   $('photo-settings').hidden=$('choose-photo-folder').hidden=true;
   $('folder-path').textContent='';
   message('folder-result');
-  clearInterval(resetTimer);resetTicket=null;pendingVersion++;
+  clearIssued();clearInterval(resetTimer);resetTicket=null;pendingVersion++;
   $('reset-pending').replaceChildren();$('reset-badge').hidden=$('reset-inbox').hidden=true;
   message('pending-msg');
   resetHistory();lastRecordedSearch='';$('search-list').replaceChildren();resetRequests();requestId++;dbRequest++;dbPage=1;me=null;rows=[];users=[];detail=null;editingUser=null;resetUser=null;
@@ -143,7 +143,7 @@ function start(){
   $('request-log').hidden=!me.material_requests||me.role!=='admin'||!!me.scope;
   if(me.material_requests)startRequestUpdates();
   clearInterval(resetTimer);
-  if(me.role==='admin'&&me.password_requests){
+  if(me.role==='admin'&&!me.scope&&me.password_requests){
     loadPending();
     resetTimer=setInterval(()=>{if(!document.hidden)loadPending();},20000);
   }
@@ -706,6 +706,19 @@ async function loadUsers(){
   try{const uid=me?.id;const d=await api('/api/users');if(me?.id!==uid||me?.role!=='admin')return;users=d;renderUsers();}catch(e){message('u-msg',e.message);}
 }
 $('user-search').oninput=renderUsers;
+function clearIssued(){
+  $('issued-values').value='';
+  if($('issued-dialog').open)$('issued-dialog').close();
+}
+$('issued-dialog').onclose=clearIssued;
+window.addEventListener('pagehide',clearIssued);
+function showIssued(result){
+  if(!result?.issued?.length||me?.role!=='admin')return;
+  const box=$('issued-values');
+  box.rows=Math.min(12,result.issued.length+1);
+  box.value=result.issued.map(item=>item.id+'\t'+item.password).join('\n');
+  $('issued-dialog').showModal();
+}
 function openUser(u){
   editingUser=u||null;$('user-title').textContent=u?'Chỉnh sửa tài khoản':'Thêm tài khoản';$('u-id').value=u?.id||'';$('u-id').readOnly=!!u;
   $('u-name').value=u?.name||'';$('u-title').value=u?.title||'';$('u-role').value=u?.role||'viewer';$('u-active').checked=u?!!u.active:true;
@@ -716,7 +729,14 @@ function openUser(u){
     $('u-prices').checked=admin||!!u?.view_prices;
   };
   $('u-role').onchange();
-  $('u-all').checked=false;$('u-all-label').hidden=!!u;
+  $('u-scope').value=u?.scope||'';
+  $('u-all').checked=!!u&&!u.scope;
+  $('u-all').disabled=u?.id===me?.id;
+  $('u-all').onchange=()=>{
+    $('u-scope').disabled=$('u-all').checked||$('u-all').disabled;
+    $('u-scope').required=!$('u-scope').disabled;
+  };
+  $('u-all').onchange();
   $('u-current-scope').hidden=!u;
   $('u-current-scope').textContent=u?.scope?'Phạm vi hiện tại · '+u.scope:'Phạm vi hiện tại · Toàn kho';
   $('u-password-field').hidden=!!u;$('u-active-label').hidden=!u;
@@ -732,7 +752,7 @@ function openReset(id,ticket=null){
   message('reset-msg');$('reset-dialog').showModal();
 }
 async function loadPending(){
-  if(!me?.password_requests||me.role!=='admin'||me.must)return;
+  if(!me?.password_requests||me.role!=='admin'||me.scope||me.must)return;
   const user=me,version=++pendingVersion;
   try{
     const list=await api('/api/users/password-requests');
@@ -786,16 +806,19 @@ $('remove-form').onsubmit=e=>{
   });
 };
 $('user-form').onsubmit=e=>{e.preventDefault();busy($('u-save'),async()=>{
-  if(!editingUser&&!$('u-all').checked)return message('u-dialog-msg','Cần xác nhận quyền truy cập toàn kho.');
-  const b={id:$('u-id').value,name:$('u-name').value,title:$('u-title').value,role:$('u-role').value,active:$('u-active').checked,view_all_requests:$('u-history').checked,view_prices:$('u-prices').checked};
+  const actor=me,scope=$('u-all').checked?'':$('u-scope').value.trim();
+  if(!scope&&!$('u-all').checked)return message('u-dialog-msg','Nhập tiền tố Bin hoặc xác nhận quyền toàn kho.');
+  const b={scope,id:$('u-id').value,name:$('u-name').value,title:$('u-title').value,role:$('u-role').value,active:$('u-active').checked,view_all_requests:$('u-history').checked,view_prices:$('u-prices').checked};
   try{
-    await send(editingUser?'/api/users/'+encodeURIComponent(editingUser.id):'/api/users',b,editingUser?'PUT':'POST');
-    $('user-dialog').close();message('u-msg','Đã lưu tài khoản.',true);await loadUsers();
+    const result=await send(editingUser?'/api/users/'+encodeURIComponent(editingUser.id):'/api/users',b,editingUser?'PUT':'POST');
+    if(me!==actor)return;
+    $('user-dialog').close();showIssued(result);message('u-msg','Đã lưu tài khoản.',true);await loadUsers();
     if(editingUser?.id===me?.id){me=await api('/api/me');$('who').textContent=me.name;$('scope-label').textContent=me.scope?'Phạm vi được cấp: '+me.scope:'Phạm vi được cấp: Toàn kho';}
   }catch(err){message('u-dialog-msg',err.message);}
 });};
 $('reset-form').onsubmit=e=>{e.preventDefault();busy($('reset-go'),async()=>{
-  try{await send('/api/users/'+encodeURIComponent(resetUser)+'/reset',resetTicket?{requestId:resetTicket,verified:$('verified').checked}:{});$('reset-dialog').close();message('u-msg','Đã đặt lại mật khẩu cho '+resetUser+'.',true);await Promise.all([loadUsers(),loadPending()]);}
+  const actor=me;
+  try{const result=await send('/api/users/'+encodeURIComponent(resetUser)+'/reset',resetTicket?{requestId:resetTicket,verified:$('verified').checked}:{});if(actor!==me)return;$('reset-dialog').close();showIssued(result);message('u-msg','Đã đặt lại mật khẩu cho '+resetUser+'.',true);await Promise.all([loadUsers(),loadPending()]);}
   catch(err){message('reset-msg',err.message);if(err.status===409)loadPending();}
 });};
 $('us-go').onclick=()=>busy($('us-go'),async()=>{
@@ -803,7 +826,9 @@ $('us-go').onclick=()=>busy($('us-go'),async()=>{
   if(!confirm('Nhập danh sách nhân viên? Các ID đã tồn tại sẽ được cập nhật. Kiểm tra kỹ phạm vi Bin trước khi lưu.'))return;
   message('us-msg','Đang nhập danh sách…',true);$('us-rep').textContent='';
   try{
-    const d=await api('/api/users/upload',formUpload(f));message('us-msg','Tạo mới '+d.created+' · cập nhật '+d.updated+' · lỗi '+d.errorCount+' dòng.',d.errorCount===0);
+    const actor=me,d=await api('/api/users/upload',formUpload(f));
+    if(actor!==me)return;
+    showIssued(d);message('us-msg','Tạo mới '+d.created+' · cập nhật '+d.updated+' · lỗi '+d.errorCount+' dòng.',d.errorCount===0);
     $('us-rep').innerHTML=d.errors.length?'<ul class="error-list">'+d.errors.map(x=>'<li>Dòng '+esc(x.line)+': '+esc(x.msg)+'</li>').join('')+'</ul>':'';
     $('us-f').value='';await loadUsers();
     me=await api('/api/me');$('who').textContent=me.name;$('scope-label').textContent=me.scope?'Phạm vi được cấp: '+me.scope:'Phạm vi được cấp: Toàn kho';

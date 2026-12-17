@@ -1,9 +1,5 @@
 using System.Diagnostics;
-using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using System.Security.Cryptography;
-using System.Text;
 using Microsoft.Win32;
 
 namespace InventoryDesktop;
@@ -11,8 +7,6 @@ namespace InventoryDesktop;
 internal static class WarehouseHost
 {
     public const string Address = "http://127.0.0.1:3000/";
-    const int Port = 31735;
-    const string Prefix = "BNT-WORKS-INVENTORY/1 ";
     const string StartupName = "BNTWorksInventory";
     const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -21,58 +15,6 @@ internal static class WarehouseHost
         using var key = Registry.CurrentUser.CreateSubKey(StartupKey);
         if (enabled) key.SetValue(StartupName, "\"" + Application.ExecutablePath + "\" --background");
         else key.DeleteValue(StartupName, false);
-    }
-
-    public static IEnumerable<UnicastIPAddressInformation> Interfaces() =>
-        NetworkInterface.GetAllNetworkInterfaces()
-        .Where(i => i.OperationalStatus == OperationalStatus.Up && i.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-        .SelectMany(i => i.GetIPProperties().UnicastAddresses)
-        .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork && a.PrefixLength is > 0 and < 31);
-
-    public static async Task Advertise(CancellationToken token)
-    {
-        using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, Port));
-        while (!token.IsCancellationRequested)
-        {
-            try
-            {
-                var request = await udp.ReceiveAsync(token);
-                if (request.Buffer.Length != Prefix.Length + 32) continue;
-                string text = Encoding.ASCII.GetString(request.Buffer);
-                if (!text.StartsWith(Prefix, StringComparison.Ordinal) || !text[Prefix.Length..].All(Uri.IsHexDigit)) continue;
-                var reply = Encoding.ASCII.GetBytes("HOST " + text[Prefix.Length..]);
-                await udp.SendAsync(reply, reply.Length, request.RemoteEndPoint);
-            }
-            catch (SocketException) { await Task.Delay(500, token); }
-        }
-    }
-
-    public static async Task<string[]> Discover(bool test = false)
-    {
-        using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0)) { EnableBroadcast = true };
-        string nonce = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-        var bytes = Encoding.ASCII.GetBytes(Prefix + nonce);
-        var destinations = test ? new[] { IPAddress.Loopback } : Interfaces().Select(a =>
-            new IPAddress(a.Address.GetAddressBytes().Zip(a.IPv4Mask.GetAddressBytes(), (v,m) => (byte)(v | ~m)).ToArray())).Distinct().ToArray();
-        foreach (var ip in destinations)
-        {
-            try { await udp.SendAsync(bytes, bytes.Length, new IPEndPoint(ip, Port)); }
-            catch (SocketException) { }
-        }
-        using var timeout = new CancellationTokenSource(1800);
-        var found = new HashSet<string>();
-        try
-        {
-            while (found.Count < 20)
-            {
-                var result = await udp.ReceiveAsync(timeout.Token);
-                if (result.RemoteEndPoint.Port == Port && Encoding.ASCII.GetString(result.Buffer) == "HOST " + nonce)
-                    found.Add($"http://{result.RemoteEndPoint.Address}:3000/");
-                if (test && found.Count > 0) break;
-            }
-        }
-        catch (OperationCanceledException) { }
-        return found.OrderBy(x => x).ToArray();
     }
 
     public static async Task<string> Backup(string home, string destination, string profileRoot, bool automatic = false)
@@ -104,6 +46,9 @@ internal static class WarehouseHost
             catch (OperationCanceledException) { backup.Kill(); throw new IOException("Sao lưu quá thời gian cho phép."); }
             if (backup.ExitCode != 0 || !File.Exists(temp)) throw new IOException("Không tạo được bản sao SQLite.");
             Directory.CreateDirectory(destination);
+            if (Path.GetFullPath(destination).StartsWith(Path.Combine(home,"SaoLuu")+Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                Path.GetFullPath(destination).Equals(Path.Combine(home,"SaoLuu"),StringComparison.OrdinalIgnoreCase))
+                WarehouseSecurity.Protect(destination);
             byte[] hash;
             using (var src = File.OpenRead(temp)) hash = SHA256.HashData(src);
             foreach (var slot in slots)
@@ -126,7 +71,6 @@ internal static class WarehouseHost
 
 internal sealed partial class InventoryWindow
 {
-    readonly CancellationTokenSource shutdown = new();
     readonly NotifyIcon tray = new();
     readonly System.Windows.Forms.Timer timer = new() { Interval = 15 * 60 * 1000 };
     readonly System.Windows.Forms.Timer activate = new() { Interval = 600 };
@@ -182,20 +126,13 @@ internal sealed partial class InventoryWindow
         finally { copying = false; }
     }
 
-    async Task ListenForClients()
-    {
-        try { await WarehouseHost.Advertise(shutdown.Token); }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { HostNotice("Không bật được tìm máy chủ tự động. " + ex.Message, ToolTipIcon.Warning); }
-    }
-
     void StartTray(bool background)
     {
         hosting = true;
         var menu = new ContextMenuStrip();
         menu.Items.Add("Mở Trung tâm Vật tư", null, (_, _) => RestoreWindow());
         menu.Items.Add("Địa chỉ máy chủ", null, (_, _) => MessageBox.Show(
-            secureOrigin ?? string.Join(Environment.NewLine, WarehouseHost.Interfaces().Select(a => $"http://{a.Address}:3000")), "Địa chỉ cho máy trạm"));
+            secureOrigin, "Địa chỉ cho máy trạm"));
         menu.Items.Add("Sao lưu ngay", null, async (_, _) => await RunBackup(true));
         menu.Items.Add("Lịch và bản sao…", null, (_, _) => { RestoreWindow(); ManageBackups(); });
         menu.Items.Add("Chọn thư mục sao lưu…", null, async (_, _) =>
@@ -230,7 +167,6 @@ internal sealed partial class InventoryWindow
             }
         };
         Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) Hide(); };
-        if (secureOrigin == null) _ = ListenForClients();
         StartBackupTimer();
         if (background) Hide();
     }
@@ -238,12 +174,10 @@ internal sealed partial class InventoryWindow
     void StopTray()
     {
         stopping = true;
-        shutdown.Cancel();
         timer.Dispose();
         activate.Dispose();
         tray.Visible = false;
         tray.ContextMenuStrip?.Dispose();
         tray.Dispose();
-        shutdown.Dispose();
     }
 }

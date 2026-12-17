@@ -9,3 +9,5 @@
 *.key
 *.pfx
 .env*
+
+/login-scene/node_modules/

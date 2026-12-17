@@ -101,6 +101,7 @@ internal sealed partial class InventoryWindow
             {
                 string name=line[8..];
                 if (!RecoveryApproval.ValidName(name)) throw new IOException("Yêu cầu xác nhận không hợp lệ.");
+                using var reviewed = WarehouseSecurity.ApprovedHelper();
                 var uac=new ProcessStartInfo(Application.ExecutablePath) {
                     UseShellExecute=true,Verb="runas",WorkingDirectory=Environment.SystemDirectory
                 };

@@ -84,10 +84,11 @@ pub fn init(path:&Path)->Result<()>{
         exec(&tx,"INSERT INTO database_meta(key,value) VALUES('archive_v1',?)",&[json!(at)])?;
     }
     crate::recovery::initialize(&tx)?;
+    tx.execute("UPDATE users SET defhash='' WHERE defhash<>''",[])?;
     let mut password=None;
     if count(&tx,"SELECT COUNT(*) n FROM users",&[])?==0{
         let pw=hex::encode(rand::random::<[u8;12]>());let h=bcrypt::hash(&pw,10).map_err(Error::internal)?;
-        exec(&tx,"INSERT INTO users(id,name,hash,defhash,must,role,scope,active) VALUES('admin','Quản trị',?,?,1,'admin','',1)",&[json!(h),json!(h)])?;password=Some(pw);
+        exec(&tx,"INSERT INTO users(id,name,hash,defhash,must,role,scope,active) VALUES('admin','Quản trị',?,?,1,'admin','',1)",&[json!(h),json!("")])?;password=Some(pw);
     }
     tx.commit()?;if let Some(pw)=password{println!("Tài khoản đầu tiên -> ID: admin | Mật khẩu: {pw} (bắt buộc đổi khi đăng nhập)");}
     Ok(())

@@ -67,6 +67,7 @@ internal static class WarehouseStorage
     public static void Publish(string location, string path, bool replace)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(location)!);
+        WarehouseSecurity.Protect(Path.GetDirectoryName(location)!);
         string part = location + "." + Guid.NewGuid().ToString("N");
         try
         {
@@ -147,6 +148,7 @@ internal static class WarehouseStorage
         if (previous != null && !string.Equals(previous, source, StringComparison.OrdinalIgnoreCase))
             throw new IOException("Cấu hình đã thay đổi. Hãy mở lại ứng dụng.");
         if (!ExistingWarehouse(source)) throw new IOException("Không tìm thấy kho nguồn.");
+        WarehouseSecurity.Protect(target);
         CopyBackups(Path.Combine(source,"SaoLuu"),Path.Combine(target,"SaoLuu"));
         string snapshot = await WarehouseHost.Backup(source, Path.Combine(target, "SaoLuu"), profile);
         string key = Path.Combine(source, "push-private.key");
@@ -184,7 +186,7 @@ internal sealed partial class InventoryWindow
         catch (UnauthorizedAccessException) { }
         serverOwner?.Dispose();
         serverOwner = null;
-        throw new IOException("Máy chủ đang chạy trong phiên Windows khác. Chọn Máy trạm và kết nối http://127.0.0.1:3000 hoặc địa chỉ HTTPS của máy chính. Nếu muốn đổi người chạy, hãy dừng máy chủ cũ trước.");
+        throw new IOException("Máy chủ đang chạy trong phiên Windows khác. Chọn Máy trạm và kết nối địa chỉ HTTPS của máy chính. Nếu muốn đổi người chạy, hãy dừng máy chủ cũ trước.");
     }
 
     static string? PickDisk(IWin32Window owner, string label)

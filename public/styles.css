@@ -1010,3 +1010,6 @@ dialog.ops-dialog{width:min(750px,94vw);max-width:94vw;max-height:90dvh;overflow
   #st #stock-scroll #thead th{padding-right:16px}
   #thead .stock-grip{width:16px}
 }
+
+#issued-values { width:100%; padding:12px; resize:vertical; font-family:monospace; white-space:pre; }
+#u-scope:disabled { opacity:.6; }

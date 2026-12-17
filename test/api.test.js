@@ -57,6 +57,18 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
   const upload=(c,u,b,extra)=>c.request(u,{method:'POST',bytes:b,extra});
   const status=(r,n)=>{assert.equal(r.status,n,JSON.stringify(r.data));return r.data;};
   const confirm=(c,bytes,p)=>upload(c,'/api/import',bytes,{digest:p.digest,revision:p.revision,scopeToken:p.scopeToken});
+  await t.test('V3.7.7 · Nén tài nguyên, xác thực cache và kiểm tra phiên trước multipart',async()=>{
+    const asset=await visitor.request('/app.js',{headers:{'Accept-Encoding':'gzip'}});
+    assert.equal(asset.headers.get('content-encoding'),'gzip');
+    assert.equal(asset.headers.get('cache-control'),'no-cache');
+    const plain=await visitor.request('/app.js',{headers:{'Accept-Encoding':'gzip;q=0'}});
+    assert.equal(plain.headers.get('content-encoding'),null);
+    assert.deepEqual(plain.data,asset.data);
+    assert.equal((await visitor.request('/app.js',{headers:{'If-None-Match':asset.headers.get('etag')}})).status,304);
+    const auth=await visitor.request('/api/import',{method:'POST',headers:{'Content-Type':'multipart/form-data'}});
+    status(auth,401);
+    assert.equal(auth.headers.get('cache-control'),'no-store');
+  });
   await t.test('Nhà phát hành và biểu tượng trên web',async()=>{
     const home=await visitor.request('/');
     assert.match(status(home,200).toString(),/<meta name="author" content="BNT Works">/);
@@ -119,7 +131,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
     assert.equal(results.find(r=>r.status===200).data.activation,undefined);
     status(await account.request('/api/me'),401);
-    status(await login(account,id,'00000000'),200);
+    status(await login(account,id,results.find(r=>r.status===200).data.issued[0].password),200);
     assert.equal((await pending()).length,0);
     status(await post(admin,reject,{requestId}),409);
   });
@@ -128,23 +140,27 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const id='password-policy';
     const created=status(await post(admin,'/api/users',{id,role:'viewer',scope:'0201'}),200);
     assert.equal(created.activation,undefined);
-    status(await login(account,id,'00000000'),200);
+    status(await login(account,id,'00000000'),401);
+    const secret=created.issued[0].password;
+    status(await login(account,id,secret),200);
     assert.equal(status(await account.request('/api/me'),200).must,1);
     status(await account.request('/api/stock'),403);
     for(const weak of ['lowercase1!','MissingNumber!','MissingSpecial1','A1!abcd','A1!'+'Ă'.repeat(35)]){
-      status(await post(account,'/api/password',{old:'00000000',new:weak}),400);
+      status(await post(account,'/api/password',{old:secret,new:weak}),400);
     }
-    status(await post(account,'/api/password',{old:'00000000',new:'ĐổiMậtKhẩu1!'}),200);
+    status(await post(account,'/api/password',{old:secret,new:'ĐổiMậtKhẩu1!'}),200);
     assert.equal(status(await account.request('/api/me'),200).must,0);
     const reset=status(await post(admin,'/api/users/'+id+'/reset',{}),200);
     status(await account.request('/api/me'),401);
     {
       assert.equal(reset.activation,undefined);
+      assert.notEqual(reset.issued[0].password,secret);
+      const replacement=reset.issued[0].password;
       db.prepare('UPDATE users SET temp_until=1 WHERE id=?').run(id);
-      status(await login(account,id,'00000000'),401);
+      status(await login(account,id,replacement),401);
       db.prepare('UPDATE users SET temp_until=? WHERE id=?').run(Date.now()+60000,id);
     }
-    status(await login(account,id,'00000000'),200);
+    status(await login(account,id,reset.issued[0].password),200);
     assert.equal(status(await account.request('/api/me'),200).must,1);
   });
   await t.test('Cookie phiên được băm, làm mới khi đổi mật khẩu và thu hồi khi đăng xuất',async()=>{
@@ -786,8 +802,8 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const imported=status(await upload(admin,'/api/users/upload',book(id)),200);
     assert.equal(imported.created,1);
     assert.equal(imported.activations,undefined);
-    status(await login(account,id,'00000000'),200);
-    status(await post(account,'/api/password',{old:'00000000',new:changed}),200);
+    status(await login(account,id,imported.issued[0].password),200);
+    status(await post(account,'/api/password',{old:imported.issued[0].password,new:changed}),200);
     status(await remove(visitor),401);
     status(await remove(keeper),403);
     status(await remove(account),403);
@@ -824,6 +840,13 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const sheet=mk([['emp','Nhân viên','Kỹ thuật','0201','Người dùng',passwd],['invalid','Sai scope','','%','Người dùng',passwd]],['ID','Tên','Chức danh','Khu vực','Phân quyền','Mật khẩu mặc định']);
     const r=status(await upload(admin,'/api/users/upload',sheet),200);
     assert.equal(r.created,1);assert.equal(r.errorCount,1);assert.equal(db.prepare("SELECT COUNT(*) n FROM users WHERE id='invalid'").get().n,0);
+    const readEmp=()=>db.prepare("SELECT name,title,scope,hash,defhash FROM users WHERE id='emp'").get();
+    const old=readEmp();
+    const partial=mk([['EMP','','','','Người dùng','IgnoredPassword!2']],['ID','Tên','Chức danh','Khu vực','Phân quyền','Mật khẩu mặc định']);
+    const saved=status(await upload(admin,'/api/users/upload',partial),200);
+    assert.equal(saved.updated,1);assert.deepEqual(saved.issued,[]);
+    assert.deepEqual(readEmp(),old);assert.equal(old.defhash,'');
+    status(await keeper.request('/api/users/upload',{method:'POST',headers:{'Content-Type':'multipart/form-data'}}),403);
     status(await admin.request('/api/users/admin',{method:'PUT',body:{role:'viewer',active:true,scope:''}}),400);
     status(await post(admin,'/api/users/viewer/reset',{password:'NewTempPass!12'}),200);
     status(await viewer.request('/api/stock'),401);
@@ -978,5 +1001,16 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await send(),409);
     assert.equal(status(await slip(viewer,'G'+id),200).rows[0].delete_reason,'Kiểm tra');
     assert.equal(status(await viewer.request(route+'?id=G'+id+'&status=pending'),200).length,0);
+  });
+  await t.test('V3.7.7 · Giới hạn phiếu, giữ phân trang và tóm tắt',async()=>{
+    const insert=db.prepare("INSERT INTO material_requests(owner,material,bin,uom,qty,created) VALUES('admin','DEMO377','0101-A','EA',1,'2026-12-01')");
+    db.transaction(()=>{for(let i=0;i<20001;i++)insert.run();})();
+    for(const route of ['/api/requests','/api/requests/list','/api/requests.xlsx','/api/requests/list.xlsx']){
+      status(await admin.request(route),413);
+    }
+    status(await keeper.request('/api/requests/inbox'),413);
+    const page=status(await admin.request('/api/requests/list?page=1'),200);
+    assert.equal(page.rows.length,50);assert.ok(page.total>=20001);
+    assert.equal(status(await keeper.request('/api/requests/inbox?summary=1'),200).requests.length,10);
   });
 });

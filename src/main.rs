@@ -1,4 +1,5 @@
 mod orders;
+mod scan;
 mod photos;
 mod accounts;
 mod recovery;
@@ -19,7 +20,7 @@ const MAX_FILE:usize=30*1024*1024;
 const MAX_IMPORT_BYTES:usize=60*1024*1024;
 const MAX_IMPORT_FILES:usize=10;
 #[derive(Clone)]
-struct AppState{shutdown:tokio::sync::watch::Receiver<bool>,reset_limiter:Arc<accounts::Limiter>,changes:tokio::sync::broadcast::Sender<(String,String)>,db:PathBuf,secure:bool,origin:Option<String>,trust_proxy:bool,limiter:Arc<accounts::Limiter>,slots:Arc<Semaphore>,push:Option<Arc<push::Config>>}
+struct AppState{shutdown:tokio::sync::watch::Receiver<bool>,reset_limiter:Arc<accounts::Limiter>,changes:tokio::sync::broadcast::Sender<(String,String)>,db:PathBuf,secure:bool,origin:Option<String>,trust_proxy:bool,limiter:Arc<accounts::Limiter>,uploads:Arc<Semaphore>,inputs:Arc<Semaphore>,slots:Arc<Semaphore>,push:Option<Arc<push::Config>>}
 struct Upload{files:Vec<(String,Bytes)>,fields:Q}
 struct Input{json:Value,upload:Option<Upload>}
 fn reply(v:Value)->Result<Response>{Ok(Json(v).into_response())}
@@ -37,7 +38,7 @@ fn with_cookie(mut r: Response, token: &str, secure: bool, max_age: Option<i64>)
 }
 fn secure_headers(mut r:Response,s:&AppState)->Response{
     let h=r.headers_mut();
-    for(k,v)in [("x-content-type-options","nosniff"),("x-frame-options","DENY"),("cache-control","no-store"),("referrer-policy","same-origin"),("content-security-policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")]{h.insert(k,HeaderValue::from_static(v));}
+    for(k,v)in [("x-content-type-options","nosniff"),("x-frame-options","DENY"),("cross-origin-resource-policy","same-origin"),("cross-origin-opener-policy","same-origin"),("permissions-policy","camera=(), microphone=(), geolocation=(), payment=(), usb=()"),("cache-control","no-store"),("referrer-policy","same-origin"),("content-security-policy","default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")]{h.insert(k,HeaderValue::from_static(v));}
     if s.secure{h.insert("strict-transport-security",HeaderValue::from_static("max-age=31536000"));}r
 }
 fn origin_check(s:&AppState,method:&Method,h:&HeaderMap)->Result<()>{
@@ -237,7 +238,9 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                 return request_page(db,&filter,&args,q(qv,"page"),managed)
             }
             let columns=if managed && !export{REQUEST_COLUMNS}else{"*"};
-            let list=rows(db,&format!("SELECT {columns} FROM material_requests WHERE {filter} ORDER BY id DESC"),&args)?;
+            let limit=if export{20_000}else{1_000};
+            let list=rows(db,&format!("SELECT {columns} FROM material_requests WHERE {filter} ORDER BY id DESC LIMIT {}",limit+1),&args)?;
+            if list.len()>limit{return Err(Error::new(413,format!("Vượt {limit} phiếu. Hãy lọc theo ngày hoặc xem từng trang.")))}
             if export{
                 let name=if managed{"yeu-cau-vat-tu"}else if all{"lich-su-yeu-cau-tat-ca"}else{"lich-su-yeu-cau-cua-toi"};
                 let values=list.iter().map(|r|vec![
@@ -264,15 +267,17 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                 summary["requests"]=json!(rows(db,&format!("SELECT id,created,owner_label,material,qty,uom,bin FROM material_requests WHERE {pending} ORDER BY id DESC LIMIT 10"),&args)?);
                 return reply(summary)
             }
-            reply(json!(rows(db,&format!("SELECT * FROM material_requests WHERE confirmed_by IS NULL AND cancelled_by IS NULL AND deleted_by IS NULL AND {filter} ORDER BY id DESC"),&args)?))
+            let list=rows(db,&format!("SELECT * FROM material_requests WHERE confirmed_by IS NULL AND cancelled_by IS NULL AND deleted_by IS NULL AND {filter} ORDER BY id DESC LIMIT 1001"),&args)?;
+            if list.len()>1000{return Err(Error::new(413,"Hơn 1.000 phiếu. Hãy xem bản tóm tắt hoặc danh sách phân trang."))}
+            reply(json!(list))
         },
         "/api/storage"=>{
-            guard(&["admin"])?;
+            guard(&["admin"])?;require_global(&u)?;
             reply(json!({"database":s.db.to_string_lossy()}))
         },
         "/api/stock/photo-folder"=>{
             guard(&["admin","keeper"])?;
-            reply(photos::folder_status(&s.db,role=="admin")?)
+            reply(photos::folder_status(&s.db,role=="admin"&&scope.is_empty())?)
         },
         "/api/stock/photos"=>photos::serve(db,&s.db,qv,&scope),
         "/api/stock"=>reply(query::stock(db,qv,&scope,prices)?),
@@ -288,7 +293,7 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
             guard(&["admin"])?;require_global(&u)?;
             xlsx("mau-gia-vat-tu",excel::PRICE_H,&[],"Gia vat tu")
         },
-        "/api/imports"=>{guard(&["admin","keeper"])?;let mut w=String::new();let mut a=vec![];if role=="keeper"&&!scope.is_empty(){w="WHERE uid=?".into();a.push(u["id"].clone());}
+        "/api/imports"=>{guard(&["admin","keeper"])?;let mut w=String::new();let mut a=vec![];if !scope.is_empty(){w="WHERE uid=?".into();a.push(u["id"].clone());}
             reply(json!(rows(db,&format!("SELECT id,file,rows,uid,at,scope,replaced,sheet,mode,added,updated,unchanged,zeroed,missing FROM imports {w} ORDER BY id DESC LIMIT 100"),&a)?))},
         "/api/usage/sources"=>{guard(&["admin","keeper"])?;require_global(&u)?;let mut res=json!({});for k in ["history","machines","total","prices"]{if k=="prices" && role!="admin"{continue}let t=excel::table(k)?;res[k]=json!({"total":count(db,&format!("SELECT COUNT(*) n FROM {t}"),&[])?,"last":one(db,"SELECT file,rows,added,updated,unchanged,at,uid FROM usage_imports WHERE kind=? ORDER BY id DESC LIMIT 1",&[json!(k)])?});}reply(res)},
         "/api/usage/latest-dates"=>reply(query::movement_dates(db,qv,&scope)?),
@@ -296,15 +301,15 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
         "/api/usage/history.xlsx"=>xlsx("lich-su-su-dung",query::HISTORY_EXPORT_H,&query::history_export(db,qv,&scope)?,"Lich su SAP"),
         "/api/database"=>{guard(&["admin","keeper"])?;reply(data::archive_list(db,&u,qv,s.db.file_name().and_then(|n|n.to_str()).unwrap_or("data.db"))?)},
         "/api/users/password-requests"=>{
-            guard(&["admin"])?;
+            guard(&["admin"])?;require_global(&u)?;
             reply(json!(rows(db,"SELECT p.id,p.uid,p.created,u.name,u.active FROM password_requests p JOIN users u ON p.uid=u.id WHERE p.state='pending' ORDER BY p.id DESC",&[])?))
         },
-        "/api/users"=>{guard(&["admin"])?;reply(accounts::all(db)?)},
-        "/api/users/template.xlsx"=>{guard(&["admin"])?;xlsx("mau-nhan-vien",excel::USER_H,&[vec![json!("kho.a"),json!("Trần Văn A"),json!("Nhân viên kho"),json!("0101,0102"),json!("Thủ kho"),json!("ThayMatKhau!01")],vec![json!("bt.01"),json!("Nguyễn Văn B"),json!("Kỹ thuật viên"),json!("TOÀN KHO"),json!("Người dùng"),json!("ThayMatKhau!02")]],"Nhan vien")},
+        "/api/users"=>{guard(&["admin"])?;require_global(&u)?;reply(accounts::all(db)?)},
+        "/api/users/template.xlsx"=>{guard(&["admin"])?;require_global(&u)?;xlsx("mau-nhan-vien",excel::USER_H,&[vec![json!("kho.a"),json!("Trần Văn A"),json!("Nhân viên kho"),json!("0101,0102"),json!("Thủ kho"),json!("")],vec![json!("bt.01"),json!("Nguyễn Văn B"),json!("Kỹ thuật viên"),json!("TOÀN KHO"),json!("Người dùng"),json!("")]],"Nhan vien")},
         "/api/request-events"=>{guard(&["admin"])?;require_global(&u)?;
             let id=q(qv,"id").parse::<i64>().unwrap_or(0);
             reply(json!(rows(db,"SELECT * FROM request_events WHERE ?1=0 OR request_id=?1 ORDER BY seq DESC LIMIT 100",&[json!(id)])?))},
-        "/api/audit"=>{guard(&["admin"])?;reply(json!(rows(db,"SELECT uid,action,target,at FROM audit ORDER BY id DESC LIMIT 100",&[])?))},
+        "/api/audit"=>{guard(&["admin"])?;require_global(&u)?;reply(json!(rows(db,"SELECT uid,action,target,at FROM audit ORDER BY id DESC LIMIT 100",&[])?))},
         p if p.starts_with("/api/database/batch/")=>{guard(&["admin","keeper"])?;let id=p.trim_start_matches("/api/database/batch/").strip_suffix(".xlsx").and_then(|i|i.parse::<i64>().ok()).filter(|i|*i>0).ok_or_else(||Error::new(404,"Phiên lưu không hợp lệ."))?;
             let (k,rs)=data::archive_export(db,&u,id)?;xlsx(&format!("LX02-phien-{id}-{k}"),excel::headers(&k)?,&rs,"Du lieu phien")},
         _=>Err(Error::new(404,"Không tìm thấy chức năng"))
@@ -557,7 +562,7 @@ fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Inpu
         let f=file(&i)?;return reply(data::import(&mut db,&u,token,k,&f.files,&f.fields,path.ends_with("/preview"))?)
     }
     if path.starts_with("/api/users"){
-        let u=accounts::session(&db,token,&["admin"],false)?;
+        let u=accounts::session(&db,token,&["admin"],false)?;require_global(&u)?;
         match(method.as_str(),path){
             ("POST","/api/users/password-requests/reject")=>return reply(accounts::reject_reset(&mut db,&u,token,&i.json)?),
             ("POST","/api/users")=>return reply(accounts::create(&mut db,&u,token,&i.json)?),
@@ -602,14 +607,15 @@ fn request_stream(s:&AppState,user:Value,rx:tokio::sync::broadcast::Receiver<(St
     secure_headers(response,s)
 }
 async fn api(State(s):State<AppState>,ConnectInfo(addr):ConnectInfo<SocketAddr>,req:Request)->Response{
-    let permit=match tokio::time::timeout(Duration::from_secs(4),s.slots.clone().acquire_owned()).await{Ok(Ok(p))=>p,_=>return secure_headers(Error::new(503,"Máy chủ đang bận. Vui lòng thử lại.").into_response(),&s)};
     let method=req.method().clone();let path=req.uri().path().to_owned();let qv:Q=url::form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes()).into_owned().collect();
     if let Err(e)=origin_check(&s,&method,req.headers()){return secure_headers(e.into_response(),&s)}
     let token=cookie(req.headers());let ip=if s.trust_proxy{headerstr(req.headers(),"x-forwarded-for").rsplit(',').next().unwrap_or("").trim().parse::<std::net::IpAddr>().map(|a|a.to_string()).unwrap_or_else(|_|addr.ip().to_string())}else{addr.ip().to_string()};
     if method==Method::GET && path=="/api/requests/events" {
+    let permit=match tokio::time::timeout(Duration::from_secs(4),s.slots.clone().acquire_owned()).await{Ok(Ok(p))=>p,_=>return secure_headers(Error::new(503,"Máy chủ đang bận. Vui lòng thử lại.").into_response(),&s)};
+
         let rx=s.changes.subscribe();
         let path=s.db.clone();
-        let auth=tokio::task::spawn_blocking(move||accounts::session(&data::connect(&path)?,&token,&[],false)).await;
+        let auth=tokio::task::spawn_blocking(move||{let _slot=permit;accounts::session(&data::connect(&path)?,&token,&[],false)}).await;
         return match auth {
             Ok(Ok(user))=>request_stream(&s,user,rx),
             Ok(Err(e))=>secure_headers(e.into_response(),&s),
@@ -617,43 +623,97 @@ async fn api(State(s):State<AppState>,ConnectInfo(addr):ConnectInfo<SocketAddr>,
         }
     }
     let upload=headerstr(req.headers(),"content-type").to_ascii_lowercase().starts_with("multipart/form-data");
+    let busy=||secure_headers(Error::new(503,"Máy chủ đang bận. Vui lòng thử lại.").into_response(),&s);
+    let mut bulk=None;
+    if upload {
+        if method!=Method::POST || token.is_empty(){
+            return secure_headers(Error::new(401,"Cần đăng nhập để tải tệp.").into_response(),&s)
+        }
+        let (db,credential,route)=(s.db.clone(),token.clone(),path.clone());
+        let Ok(slot)=s.slots.clone().try_acquire_owned() else{return busy()};
+        let auth=tokio::task::spawn_blocking(move||->Result<()>{
+            let _slot=slot;
+            let (admin,global)=match route.as_str(){
+                "/api/users/upload"=>(true,true),
+                "/api/import"|"/api/import/preview"=>(false,false),
+                _ if route.starts_with("/api/usage/import/")=>{
+                    let k=&route["/api/usage/import/".len()..];
+                    (excel::usage_kind(k.strip_suffix("/preview").unwrap_or(k))?=="prices",true)
+                },
+                _=>return Err(Error::new(404,"Tuyến tải tệp không hợp lệ.")),
+            };
+            let roles:&[&str]=if admin{&["admin"]}else{&["admin","keeper"]};
+            let u=accounts::session(&data::connect(&db)?,&credential,roles,false)?;
+            if global{require_global(&u)?}
+            Ok(())
+        }).await;
+        match auth{
+            Ok(Ok(()))=>{},
+            Ok(Err(e))=>return secure_headers(e.into_response(),&s),
+            Err(e)=>return secure_headers(Error::internal(e).into_response(),&s),
+        }
+        let Ok(slot)=s.uploads.clone().try_acquire_owned() else{return busy()};
+        bulk=Some(slot);
+    }
+    let Ok(input_slot)=s.inputs.clone().try_acquire_owned() else{return busy()};
     let timeout=Duration::from_secs(if upload{120}else{15});
     let i=match tokio::time::timeout(timeout,input(req)).await{
         Ok(Ok(i))=>i,
         Ok(Err(e))=>return secure_headers(e.into_response(),&s),
         Err(_)=>return secure_headers(Error::new(408,"Hết thời gian nhận dữ liệu. Vui lòng thử lại.").into_response(),&s),
     };
+    drop(input_slot);
+    let permit=match tokio::time::timeout(Duration::from_secs(4),s.slots.clone().acquire_owned()).await{Ok(Ok(p))=>p,_=>return secure_headers(Error::new(503,"Máy chủ đang bận. Vui lòng thử lại.").into_response(),&s)};
     let copy=s.clone();
-    let r=tokio::task::spawn_blocking(move||{let _permit=permit;dispatch(&copy,&method,&path,&qv,&token,&ip,i)}).await;
+    let r=tokio::task::spawn_blocking(move||{let _permits=(permit,bulk);dispatch(&copy,&method,&path,&qv,&token,&ip,i)}).await;
     let response=match r{Ok(Ok(v))=>v,Ok(Err(e))=>e.into_response(),Err(e)=>Error::internal(e).into_response()};
     secure_headers(response,&s)
 }
-fn static_response(s:&AppState,body:impl Into<Body>,mime:&'static str)->Response{let mut r=Response::new(body.into());r.headers_mut().insert(header::CONTENT_TYPE,HeaderValue::from_static(mime));secure_headers(r,s)}
-async fn index(State(s):State<AppState>)->Response{static_response(&s,include_str!("../public/index.html"),"text/html; charset=utf-8")}
-async fn css(State(s):State<AppState>)->Response{static_response(&s,include_str!("../public/styles.css"),"text/css; charset=utf-8")}
-async fn operations(State(s):State<AppState>)->Response{static_response(&s,include_str!("../public/operations.js"),"application/javascript; charset=utf-8")}
-async fn js(State(s):State<AppState>)->Response{static_response(&s,include_str!("../public/app.js"),"application/javascript; charset=utf-8")}
-async fn login_scene(State(s):State<AppState>)->Response{
-    static_response(&s, include_str!("../public/login-3d.js"), "application/javascript; charset=utf-8")
+fn accepts_gzip(h:&HeaderMap)->bool{
+    headerstr(h,"accept-encoding").split(',').any(|item|{
+        let mut fields=item.trim().split(';');
+        fields.next().unwrap_or("").trim().eq_ignore_ascii_case("gzip") &&
+        fields.all(|param|param.trim().split_once('=').is_some_and(|(k,v)|k.trim().eq_ignore_ascii_case("q") &&
+            v.trim().parse::<f32>().is_ok_and(|q|q>0. && q<=1.)))
+    })
 }
-async fn login_warehouse(State(s): State<AppState>) -> Response {
-    static_response(&s, &include_bytes!("../public/login-warehouse.webp")[..], "image/webp")
+macro_rules! asset {
+    ($handler:ident,$file:literal,$mime:literal)=>{
+        async fn $handler(State(s):State<AppState>,headers:HeaderMap)->Response{
+            use std::sync::LazyLock;
+            const RAW:&[u8]=include_bytes!($file);
+            static ETAG:LazyLock<String>=LazyLock::new(||format!("W/\"{}\"",sha(RAW)));
+            static GZIP:LazyLock<Vec<u8>>=LazyLock::new(||{
+                use std::io::Write;
+                let mut gz=flate2::write::GzEncoder::new(Vec::new(),flate2::Compression::fast());
+                gz.write_all(RAW).expect("in-memory compression");
+                gz.finish().expect("in-memory gzip")
+            });
+            let cached=headerstr(&headers,"if-none-match").split(',').any(|v|v.trim()==*ETAG || v.trim()=="*");
+            let gzip=!$mime.starts_with("image/") && accepts_gzip(&headers);
+            let mut response=secure_headers(Response::new(if cached{Body::empty()}else if gzip{Body::from(GZIP.as_slice())}else{Body::from(RAW)}),&s);
+            if cached{*response.status_mut()=StatusCode::NOT_MODIFIED;}
+            let h=response.headers_mut();
+            h.insert(header::CONTENT_TYPE,HeaderValue::from_static($mime));
+            h.insert(header::ETAG,HeaderValue::from_str(&ETAG).unwrap());
+            h.insert(header::CACHE_CONTROL,HeaderValue::from_static("no-cache"));
+            h.insert(header::VARY,HeaderValue::from_static("Accept-Encoding"));
+            if gzip{h.insert(header::CONTENT_ENCODING,HeaderValue::from_static("gzip"));}
+            response
+        }
+    }
 }
-async fn favicon(State(s):State<AppState>)->Response{
-    static_response(&s,&include_bytes!("../public/app.ico")[..],"image/vnd.microsoft.icon")
-}
-async fn app_icon_192(State(s):State<AppState>)->Response{
-    static_response(&s,&include_bytes!("../public/app-192.png")[..],"image/png")
-}
-async fn app_icon_512(State(s):State<AppState>)->Response{
-    static_response(&s,&include_bytes!("../public/app-512.png")[..],"image/png")
-}
-async fn manifest(State(s):State<AppState>)->Response{
-    static_response(&s,include_str!("../public/manifest.webmanifest"),"application/manifest+json; charset=utf-8")
-}
-async fn push_worker_js(State(s):State<AppState>)->Response{
-    static_response(&s,include_str!("../public/push-sw.js"),"application/javascript; charset=utf-8")
-}
+asset!(index,"../public/index.html","text/html; charset=utf-8");
+asset!(css,"../public/styles.css","text/css; charset=utf-8");
+asset!(operations,"../public/operations.js","application/javascript; charset=utf-8");
+asset!(js,"../public/app.js","application/javascript; charset=utf-8");
+asset!(login_scene,"../public/login-3d.js","application/javascript; charset=utf-8");
+asset!(login_warehouse,"../public/login-warehouse.webp","image/webp");
+asset!(favicon,"../public/app.ico","image/vnd.microsoft.icon");
+asset!(app_icon_192,"../public/app-192.png","image/png");
+asset!(app_icon_512,"../public/app-512.png","image/png");
+asset!(manifest,"../public/manifest.webmanifest","application/manifest+json; charset=utf-8");
+asset!(push_worker_js,"../public/push-sw.js","application/javascript; charset=utf-8");
 async fn health()->Json<Value>{Json(json!({"ok":true,"edition":"rust","version":env!("CARGO_PKG_VERSION")}))}
 async fn not_found(State(s):State<AppState>)->Response{secure_headers((StatusCode::NOT_FOUND,"Không tìm thấy trang").into_response(),&s)}
 #[tokio::main]
@@ -685,18 +745,22 @@ async fn main()->std::result::Result<(),Box<dyn std::error::Error>>{
     let smoke=args.get(1).map(String::as_str)==Some("--desktop-test");
     let desktop=lan || smoke || args.get(1).map(String::as_str)==Some("--desktop");
     // Reserve the local port before creating a database or issuing a password.
-    let proxy=lan && std::env::var("COOKIE_SECURE").as_deref()==Ok("1");
+    let host=std::env::var("HOST").unwrap_or_else(|_|"127.0.0.1".into());
+    if !desktop && !host.parse::<std::net::IpAddr>()?.is_loopback(){
+        return Err("Máy chủ chỉ lắng nghe loopback. Dùng proxy HTTPS để chia sẻ qua LAN.".into())
+    }
     let private_listener=if desktop{
-        Some(tokio::net::TcpListener::bind(if proxy{("127.0.0.1",3000)}else if lan{("0.0.0.0",3000)}else{("127.0.0.1",if smoke{38199}else{31734})}).await?)
+        Some(tokio::net::TcpListener::bind(if lan{("127.0.0.1",3000)}else{("127.0.0.1",if smoke{38199}else{31734})}).await?)
     }else{None};
     data::init(&db).map_err(|e|format!("{e:?}"))?;
     let secure=std::env::var("COOKIE_SECURE").as_deref()==Ok("1");let trust_proxy=std::env::var("TRUST_PROXY").as_deref()==Ok("1");
     let origin=std::env::var("APP_ORIGIN").ok().filter(|x|!x.is_empty());
-    if let Some(o)=&origin{let url=url::Url::parse(o)?;if !matches!(url.scheme(),"https"|"http")||url.host_str().is_none()||url.path()!="/"||url.query().is_some()||url.fragment().is_some(){return Err("APP_ORIGIN phải là origin hợp lệ (không có path)".into())}}
+    if let Some(o)=&origin{let url=url::Url::parse(o)?;if (secure && url.scheme()!="https")|| !url.username().is_empty() || url.password().is_some() || !matches!(url.scheme(),"https"|"http")||url.host_str().is_none()||url.path()!="/"||url.query().is_some()||url.fragment().is_some(){return Err("APP_ORIGIN phải là origin hợp lệ (không có path)".into())}}
+    if trust_proxy && (!secure || origin.is_none()){return Err("TRUST_PROXY cần APP_ORIGIN HTTPS và COOKIE_SECURE=1".into())}
     let push=push::Config::from_env(secure,origin.as_deref())?.map(Arc::new);
     let (shutdown,signal)=tokio::sync::watch::channel(false);
-    let s=AppState{shutdown:signal,reset_limiter:Arc::new(accounts::Limiter::new().map_err(|e|format!("{e:?}"))?),changes:tokio::sync::broadcast::channel(128).0,push:push.clone(),db:db.clone(),secure,origin,trust_proxy,limiter:Arc::new(accounts::Limiter::new().map_err(|e|format!("{:?}",e))?),slots:Arc::new(Semaphore::new(8))};
-    let host=std::env::var("HOST").unwrap_or_else(|_|"0.0.0.0".into());let port=std::env::var("PORT").unwrap_or_else(|_|"3000".into()).parse::<u16>()?;
+    let s=AppState{shutdown:signal,reset_limiter:Arc::new(accounts::Limiter::new().map_err(|e|format!("{e:?}"))?),changes:tokio::sync::broadcast::channel(128).0,push:push.clone(),db:db.clone(),secure,origin,trust_proxy,limiter:Arc::new(accounts::Limiter::new().map_err(|e|format!("{:?}",e))?),uploads:Arc::new(Semaphore::new(2)),inputs:Arc::new(Semaphore::new(32)),slots:Arc::new(Semaphore::new(8))};
+    let port=std::env::var("PORT").unwrap_or_else(|_|"3000".into()).parse::<u16>()?;
     let app=Router::new().route("/",get(index)).route("/index.html",get(index)).route("/styles.css",get(css)).route("/app.js",get(js)).route("/operations.js",get(operations))
         .route("/login-3d.js",get(login_scene))
         .route("/login-warehouse.webp",get(login_warehouse))

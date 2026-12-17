@@ -47,6 +47,7 @@ pub fn count(db:&Connection,sql:&str,a:&[Value])->Result<i64>{Ok(one(db,sql,a)?[
 pub fn exec(db:&Connection,sql:&str,a:&[Value])->Result<usize>{Ok(db.prepare_cached(sql)?.execute(params_from_iter(a.iter().map(bind)))?)}
 pub fn n(o:&Value,k:&str)->i64{o[k].as_i64().unwrap_or(0)}
 pub fn arr(v:&Value,cols:&[&str])->Vec<Value>{cols.iter().map(|k|v[*k].clone()).collect()}
+#[cfg(test)]
 pub fn obj(cols:&[&str],a:&[Value])->Value{Value::Object(cols.iter().zip(a).map(|(k,v)|(k.to_string(),v.clone())).collect())}
 pub fn marks(n:usize)->String{vec!["?";n].join(",")}
 pub fn like(s:&str)->String{s.replace('\\',"\\\\").replace('%',"\\%").replace('_',"\\_")}

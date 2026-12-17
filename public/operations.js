@@ -166,12 +166,12 @@ function inventoryOperations(){
   function chooseHint(index){
     const r=hintRows[index];if(!r)return;
     hideHints();hintInput=null;
-    $('f-name').value='';$('f-sap').value=r.material;$('f-exact').checked=true;page=1;load();
+    $('f-sap').value=r.material;$('f-exact').checked=true;page=1;load();
   }
   function stock(data){
     lastSync=data.last.at||'';checkSync();
     const input=hintInput;
-    if(!input||document.activeElement!==input||!input.value.trim()||!data.rows.length||tabId!=='st'||(input.id==='f-sap'&&/[,;\s]/.test(input.value.trim())))return;
+    if(!input||document.activeElement!==input||!input.value.trim()||!data.rows.length||tabId!=='st'||input.value.trim().includes('\n')||(input.id==='f-sap'&&/[,;\s]/.test(input.value.trim())))return;
     hintRows=Array.from(new Map(data.rows.map(r=>[r.material,r])).values()).slice(0,6);
     hints.innerHTML=hintRows.map((r,i)=>'<button type="button" role="option" tabindex="-1" id="hint-'+i+'" data-hint="'+i+'"><b>'+esc(r.material)+'</b><span>'+esc(r.descr||'—')+'</span><small>'+esc(r.part_no||'')+'</small></button>').join('');
     const box=input.getBoundingClientRect();
@@ -181,7 +181,7 @@ function inventoryOperations(){
   }
   hints.onmousedown=e=>e.preventDefault();
   hints.onclick=e=>{const b=e.target.closest('[data-hint]');if(b)chooseHint(Number(b.dataset.hint));};
-  for(const input of [$('f-sap'),$('f-name')]){
+  for(const input of [$('f-sap'),$('f-name'),$('f-part_no')]){
     input.setAttribute('aria-controls','stock-hints');input.setAttribute('aria-autocomplete','list');input.autocomplete='off';
     input.addEventListener('input',()=>{hideHints();hintInput=input;});
     input.addEventListener('blur',()=>{hideHints();hintInput=null;});
@@ -196,43 +196,64 @@ function inventoryOperations(){
       hints.children[highlight].scrollIntoView({block:'nearest'});
     });
   }
-  const sapHeader=/^(mã\s*(sap|vật tư)|sap( code)?|material( number)?|matnr)$/i;
-  function codes(){
+  let pasteField='sap';
+  function pastedValues(){
     const column=Number($('excel-column').value)||0;
-    return Array.from(new Set(sheet.slice($('excel-header').checked?1:0).map(r=>(r[column]||'').trim()).filter(Boolean)));
+    const unique=new Map();
+    for(const row of sheet.slice($('excel-header').checked?1:0)){
+      const cell=row[column]||'';
+      for(const value of pasteField==='sap'?cell.split(/[,;\s]+/):[cell]){
+        const key=pasteField==='sap'?value:value.toLowerCase();
+        if(value&&!unique.has(key))unique.set(key,value);
+      }
+    }
+    return [...unique.values()];
   }
-  function applyCodes(){
-    const values=codes();
-    if(!values.length||values.length>100||values.some(s=>s.length>80||/[,;\s]/.test(s))){
-      flash('Chọn cột chứa từ 1 đến 100 mã SAP, mỗi ô một mã tối đa 80 ký tự.','warn');return;
+  function applyValues(){
+    const values=pastedValues(),field=stockFields[pasteField];
+    if(!values.length||values.length>100||values.some(v=>[...v].length>field.limit)){
+      flash(field.label+' cần 1–100 giá trị khác nhau, tối đa '+field.limit+' ký tự mỗi dòng.','warn');
+      return;
     }
     if($('excel-paste').open)$('excel-paste').close();
     hideHints();hintInput=null;
-    $('f-sap').value=values.join(', ');$('f-exact').checked=true;page=1;load();
-    flash('Đã dán '+values.length+' mã SAP khác nhau · Khớp chính xác');
+    const target=$('f-'+pasteField);
+    target.value=values.join('\n');
+    target.scrollTop=0;
+    if(pasteField==='sap')$('f-exact').checked=true;
+    page=1;load();
+    flash('Đã dán '+values.length+' giá trị vào ô '+field.label+(pasteField==='sap'?' · Khớp chính xác':''));
     sheet=[];
   }
-  function previewCodes(){
-    const values=codes();
-    $('excel-preview').textContent=values.length+' mã khác nhau · '+values.slice(0,5).join(', ')+(values.length>5?'…':'');
+  function previewValues(){
+    const values=pastedValues();
+    $('excel-preview').textContent=values.length+' giá trị khác nhau · '+values.slice(0,5).join(' / ')+(values.length>5?'…':'');
   }
-  $('excel-column').onchange=$('excel-header').onchange=previewCodes;
-  $('excel-apply').onclick=applyCodes;
-  $('f-sap').addEventListener('paste',e=>{
-    const raw=e.clipboardData?.getData('text/plain')?.trimEnd();
-    if(!raw||!/[\n\r\t]/.test(raw))return;
-    if(raw.length>500000){e.preventDefault();flash('Hãy dán vùng nhỏ hơn, tối đa 100 mã khác nhau.','warn');return;}
-    const table=raw.split(/\r\n?|\n/).filter(r=>r.trim()).map(r=>r.split('\t').map(s=>s.trim().replace(/^="([^"]+)"$/,'$1').replace(/^'(?=\d)/,'')));
-    if(!table.length||(!raw.includes('\t')&&table.some(r=>/[,;]/.test(r[0]))))return;
-    e.preventDefault();
-    if(table.length>10000){flash('Hãy dán vùng nhỏ hơn, tối đa 100 mã khác nhau.','warn');return;}
-    sheet=table;
-    const col=table[0].findIndex(v=>sapHeader.test(v));
-    const count=table.reduce((v,r)=>Math.max(v,r.length),0);
-    $('excel-column').innerHTML=Array.from({length:count},(_,i)=>'<option value="'+i+'">Cột '+(i+1)+' · '+esc((table[0][i]||'').slice(0,60))+'</option>').join('');
-    $('excel-column').value=String(Math.max(0,col));$('excel-header').checked=col>=0;
-    if(count===1)applyCodes();else{previewCodes();$('excel-paste').showModal();}
-  });
+  $('excel-column').onchange=$('excel-header').onchange=previewValues;
+  $('excel-apply').onclick=applyValues;
+  for(const [key,field] of Object.entries(stockFields)){
+    const input=$('f-'+key);
+    input.title='Dán cột Excel, mỗi dòng một giá trị. Tối đa 100 giá trị khác nhau.';
+    input.addEventListener('paste',e=>{
+      const raw=e.clipboardData?.getData('text/plain')||'';
+      if(!/[\n\r\t]/.test(raw))return;
+      e.preventDefault();
+      if(raw.length>500000){flash('Hãy dán vùng nhỏ hơn, tối đa 100 giá trị khác nhau.','warn');return;}
+      const table=raw.split(/\r\n?|\n/).filter(r=>r.trim()).map(r=>r.split('\t').map(s=>
+        s.trim().replace(/^="([^"]+)"$/,'$1').replace(/^'(?=\d)/,'').replace(/^"(.*)"$/,(_,v)=>v.replace(/""/g,'"')).trim()));
+      if(!table.length)return;
+      const count=table.reduce((v,r)=>Math.max(v,r.length),0);
+      if(table.length>10000||count>256){flash('Hãy thu hẹp vùng Excel và chỉ chọn cột cần tìm.','warn');return;}
+      sheet=table;pasteField=key;
+      const col=table[0].findIndex(v=>field.header.test(v));
+      $('excel-label').textContent='Chọn cột cho ô '+field.label;
+      $('excel-column').innerHTML=Array.from({length:count},(_,i)=>'<option value="'+i+'">Cột '+(i+1)+' · '+esc((table[0][i]||'').slice(0,60))+'</option>').join('');
+      $('excel-column').value=String(Math.max(0,col));
+      $('excel-header').checked=col>=0&&table.length>1;
+      if(count===1)applyValues();
+      else{previewValues();$('excel-paste').showModal();}
+    });
+  }
 
   const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
   const emptyCart=()=>({id:randomId(),items:[],note:''});

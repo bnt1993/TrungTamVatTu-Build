@@ -11,13 +11,19 @@ pub const MACHINES:&[&str]=&["key","material","equipment","model","repair","cost
 pub const STOCK_H:&[&str]=&["Material","Plant","Storage Location","Stock Category","Batch","Special Stock","Special Stock Number","Material Description","Storage Type","Storage Bin","Available Stock","Base Unit of Measure","GR Date"];
 pub const HISTORY_H:&[&str]=&["Material","Plant","Storage Location","Material Document","Material Doc.Item","Material Document Year","Posting Date","Movement Type","Material Description","Qty in unit of entry","Unit of Entry","Cost Center","Order","Purchase order","Movement Type Text"];
 pub const MACHINES_H:&[&str]=&["MATERIAL","EQUIPMENT","MAIN_NO_DESC","REPAIR_ID","COST_CENTER","CLOSED_ON","QUANTITY","REPAIR_TEXT","LOCATION"];
+pub const PRICES:&[&str]=&["key","unit_price"];
+pub const PRICE_H:&[&str]=&["Mã SAP","Giá"];
+const PRICE_ALIAS:&[(&str,&str)]=&[
+    ("material","Material|Material Number|Material Code|Mã SAP|SAP|Mã vật tư"),
+    ("price","Giá/ĐVT|Giá|Đơn giá|Đơn giá/ĐVT|Unit Price|Price|Giá đơn vị"),
+];
 pub const TOTAL:&[&str]=&["key","order_type","min_lot_size","reorder_point","part_no"];
 pub const TOTAL_H:&[&str]=&["Material","Type order","Min lot size","Reorder point","Part No"];
 pub const USER_H:&[&str]=&["ID","Tên","Chức danh","Khu vực","Phân quyền","Mật khẩu mặc định"];
-pub fn cols(k:&str)->Result<&'static [&'static str]>{match k{"stock"=>Ok(STOCK),"history"=>Ok(HISTORY),"machines"=>Ok(MACHINES),"total"=>Ok(TOTAL),_=>Err(Error::new(404,"Nguồn dữ liệu không hợp lệ."))}}
-pub fn table(k:&str)->Result<&'static str>{match k{"stock"=>Ok("stock"),"history"=>Ok("usage_history"),"machines"=>Ok("repair_usage"),"total"=>Ok("material_planning"),_=>Err(Error::new(404,"Nguồn dữ liệu không hợp lệ."))}}
-pub fn headers(k:&str)->Result<&'static [&'static str]>{match k{"stock"=>Ok(STOCK_H),"history"=>Ok(HISTORY_H),"machines"=>Ok(MACHINES_H),"total"=>Ok(TOTAL_H),_=>Err(Error::bad("Nguồn dữ liệu không hợp lệ."))}}
-pub fn usage_kind(k:&str)->Result<&str>{if matches!(k,"history"|"machines"|"total"){Ok(k)}else{Err(Error::new(404,"Nguồn dữ liệu không hợp lệ."))}}
+pub fn cols(k:&str)->Result<&'static [&'static str]>{match k{"stock"=>Ok(STOCK),"history"=>Ok(HISTORY),"machines"=>Ok(MACHINES),"prices"=>Ok(PRICES),"total"=>Ok(TOTAL),_=>Err(Error::new(404,"Nguồn dữ liệu không hợp lệ."))}}
+pub fn table(k:&str)->Result<&'static str>{match k{"stock"=>Ok("stock"),"history"=>Ok("usage_history"),"machines"=>Ok("repair_usage"),"prices"=>Ok("material_prices"),"total"=>Ok("material_planning"),_=>Err(Error::new(404,"Nguồn dữ liệu không hợp lệ."))}}
+pub fn headers(k:&str)->Result<&'static [&'static str]>{match k{"stock"=>Ok(STOCK_H),"history"=>Ok(HISTORY_H),"machines"=>Ok(MACHINES_H),"prices"=>Ok(PRICE_H),"total"=>Ok(TOTAL_H),_=>Err(Error::bad("Nguồn dữ liệu không hợp lệ."))}}
+pub fn usage_kind(k:&str)->Result<&str>{if matches!(k,"history"|"machines"|"total"|"prices"){Ok(k)}else{Err(Error::new(404,"Nguồn dữ liệu không hợp lệ."))}}
 const STOCK_ALIAS:&[(&str,&str)]=&[
 ("material","Material|Mã SAP|Mã vật tư|Material number|Material code"),("plant","Plant|Nhà máy"),("sloc","Storage Location|Sloc|Kho|Mã kho"),("cat","Stock Category|Loại tồn"),("batch","Batch|Lô"),("sp","Special Stock|Tồn đặc biệt"),("spno","Special Stock Number|Số tồn đặc biệt"),("descr","Material Description|Description|Short Text|Mô tả vật tư|Mô tả|Tên vật tư"),("stype","Storage Type|Loại kho"),("bin","Storage Bin|Bin|Vị trí bin|Vị trí lưu kho"),("qty","Available Stock|Available Quantity|Quantity|Qty|Số lượng|Tồn kho"),("uom","Base Unit of Measure|Base Unit|Unit of Measure|UOM|Đơn vị|Đơn vị tính"),("gr","GR Date|Goods Receipt Date|Ngày nhập (GR)|Ngày nhập")];
 const HISTORY_ALIAS:&[(&str,&str)]=&[("material","Material|Mã SAP|Material number"),("plant","Plant|Nhà máy"),("sloc","Storage Location|Kho"),("doc","Material Document|Chứng từ vật tư"),("item","Material Doc.Item|Material Document Item"),("year","Material Document Year|Material Doc. Year|Document Year"),("posting","Posting Date|Ngày hạch toán"),("movement","Movement Type|Loại dịch chuyển"),("descr","Material Description"),("qty","Qty in unit of entry|Quantity|Qty"),("uom","Unit of Entry|UoM"),("cost","Cost Center"),("order_no","Order"),("po","Purchase order"),("text","Movement Type Text")];
@@ -89,7 +95,7 @@ pub fn parse_rows(buf:&[u8],kind:&str,scope:&str,skip_invalid:bool)->Result<Pars
     let metadata=crate::xlsx_meta::Meta::load(buf)?;let date1904=metadata.date1904;
     let mut wb=open_workbook_auto_from_rs(Cursor::new(buf)).map_err(|_|Error::bad("Không đọc được file Excel. Kiểm tra file hoặc mật khẩu."))?;
     let (def,required,limit):(&[(&str,&str)],&[&str],usize)=match kind{
-        "stock"=>(STOCK_ALIAS,&["material","bin","qty"],20),"history"=>(HISTORY_ALIAS,&["material","plant","doc","item","posting","movement","qty","uom"],80),"machines"=>(MACHINES_ALIAS,&["material","equipment","repair","closed","qty"],80),"total"=>(TOTAL_ALIAS,&["material","order_type","min_lot_size","reorder_point","part_no"],80),"users"=>(USER_ALIAS,&["id","role"],1),_=>return Err(Error::bad("Nguồn dữ liệu không hợp lệ."))};
+        "prices"=>(PRICE_ALIAS,&["material","price"],80),"stock"=>(STOCK_ALIAS,&["material","bin","qty"],20),"history"=>(HISTORY_ALIAS,&["material","plant","doc","item","posting","movement","qty","uom"],80),"machines"=>(MACHINES_ALIAS,&["material","equipment","repair","closed","qty"],80),"total"=>(TOTAL_ALIAS,&["material","order_type","min_lot_size","reorder_point","part_no"],80),"users"=>(USER_ALIAS,&["id","role"],1),_=>return Err(Error::bad("Nguồn dữ liệu không hợp lệ."))};
     let mapping=aliases(def);
     let mut combined:Option<Parsed>=None;
     let mut stock_keys=std::collections::HashSet::new();
@@ -116,8 +122,13 @@ pub fn parse_rows(buf:&[u8],kind:&str,scope:&str,skip_invalid:bool)->Result<Pars
             let line=start+index+1;
             let res=(||->Result<Option<Value>>{
                 if kind=="users"{let mut o=Obj::new();for(k,_)in def{if map.contains_key(*k){o.insert(k.to_string(),json!(st(k)));}}o.insert("_line".into(),json!(line));return Ok(Some(Value::Object(o)))}
-                let material=st("material");if material.is_empty(){return if matches!(kind,"stock"|"total"){Err(Error::bad("Thiếu mã SAP."))}else{Ok(None)}}
+                let material=st("material");if material.is_empty(){return if matches!(kind,"stock"|"total"|"prices"){Err(Error::bad("Thiếu mã SAP."))}else{Ok(None)}}
                 if material.chars().count()>80{return Err(Error::bad("Mã SAP quá dài."))}
+                if kind=="prices"{
+                    let price=qty(get("price")).filter(|v|*v>=0.0)
+                        .ok_or_else(||Error::bad("Giá phải là số không âm, không để trống."))?;
+                    return Ok(Some(json!({"key":material,"unit_price":price})))
+                }
                 if kind=="total"{
                     let order_type=st("order_type").to_ascii_uppercase();
                     if !matches!(order_type.as_str(),""|"Z1"|"PD"){
@@ -165,14 +176,14 @@ pub fn parse_rows(buf:&[u8],kind:&str,scope:&str,skip_invalid:bool)->Result<Pars
                             return Err(Error::bad(format!("Sheet {name}, dòng {line}: trùng mã SAP, Bin, lô và thông tin tồn. Chưa ghi dữ liệu.")))
                         }
                     }
-                    if matches!(kind,"history"|"machines"|"total"){
+                    if matches!(kind,"history"|"machines"|"total"|"prices"){
                         let key=text(&row,"key");
                         if let Some(first)=seen.get_mut(&key){
                             if data[first.index]==row{
                                 first.copies+=1;
                                 duplicates+=1;
                             }else{
-                                let reason=json!(if kind=="total"{"Mã SAP trùng nhưng thông tin Database khác nhau."}else{"Khóa giao dịch trùng nhưng dữ liệu khác nhau."});
+                                let reason=json!(if kind=="prices"{"Cùng mã SAP có nhiều đơn giá."}else if kind=="total"{"Mã SAP trùng nhưng thông tin Database khác nhau."}else{"Khóa giao dịch trùng nhưng dữ liệu khác nhau."});
                                 if skip_invalid && !data[first.index].is_null(){
                                     // Reject every occurrence of a conflicting key, including earlier identical copies.
                                     errors_count+=first.copies;
@@ -215,7 +226,7 @@ pub fn parse_rows(buf:&[u8],kind:&str,scope:&str,skip_invalid:bool)->Result<Pars
         }else{combined=Some(parsed)}
     }
     if let Some(parsed)=combined {return Ok(parsed)
-    }Err(Error::bad(if kind=="total"{
+    }Err(Error::bad(if kind=="prices"{"File giá cần hai cột Mã SAP và Giá."}else if kind=="total"{
         "File Database cần các cột Material, MPN, Typ, Reorder Point và Min. Lot Sze."
     }else{"Không tìm thấy tiêu đề Excel bắt buộc. Kiểm tra file nguồn."}))
 }

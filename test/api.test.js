@@ -618,6 +618,71 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.equal((await result(admin,'000123'))[0].part_no,'00099');
     assert.equal((await result(viewer,'200'))[0].part_no,'P-200');
   });
+  await t.test('V3.7.5 · Danh sách Excel, mã phụ tùng và phạm vi tra cứu',async()=>{
+    const filter={part_no:'00099\r\np-200\nP-200',sap:'000123\n200',exact:'1',view:'lookup'};
+    const search=async(c,fields)=>status(await post(c,'/api/stock',fields),200).rows;
+    const codes=rows=>[...new Set(rows.map(r=>r.material))].sort();
+    assert.deepEqual(codes(await search(admin,filter)),['000123','200']);
+    assert.deepEqual(codes(await search(viewer,filter)),['200']);
+    assert.deepEqual(codes(await search(admin,{...filter,equipment:'00010001\n00010002',name:'Test material\nNo match'})),['000123']);
+    assert.deepEqual(await search(admin,{...filter,part_no:'%_'}),[]);
+    const long=Array.from({length:99},(_,i)=>'Z'.repeat(100)+i).concat('00099').join('\n');
+    assert.deepEqual(codes(await search(admin,{part_no:long})),['000123']);
+    status(await post(admin,'/api/stock',{part_no:long+'\nextra'}),400);
+    const csv=status(await post(admin,'/api/stock.csv',{part_no:long}),200).toString();
+    assert.match(csv,/00099/);assert.doesNotMatch(csv,/P-200/);
+  });
+
+  await t.test('V3.7.5 · Giá theo SAP, quyền xem, nhập và xuất',async()=>{
+    const route='/api/usage/import/prices',headers=['Mã SAP','Giá'];
+    const opts={mode:'direct'},file=mk([['000123',100],['200',0],['000123',100]],headers);
+    const template='/api/prices/template.xlsx';
+    const sheet=(bytes,name)=>XLSX.read(bytes,{type:'buffer'}).Sheets[name];
+    const model=sheet(status(await admin.request(template),200),'Gia vat tu');
+    assert.deepEqual([model.A1.v,model.B1.v],headers);assert.equal(model.C1,undefined);
+    for(const user of [keeper,viewer]){
+      status(await user.request(template),403);
+      status(await upload(user,route,file,opts),403);
+    }
+    const saved=status(await upload(admin,route,file,opts),200);
+    assert.equal(saved.added,2);
+    const batch='/api/database/batch/'+saved.batch+'.xlsx';
+    status(await keeper.request(batch),404);
+    assert.equal(sheet(status(await admin.request(batch),200),'Du lieu phien').B2.v,100);
+    assert.equal(status(await keeper.request('/api/usage/sources'),200).prices,undefined);
+    for(const bad of [
+      [['000123',25],['200',-1]],
+      [['000123',20],['000123',21]],
+      [['200','']]
+    ])status(await upload(admin,route,mk(bad,headers),opts),400);
+    const lookup=async(c,sap)=>status(await c.request('/api/stock?exact=1&view_prices=1&sort=unit_price&sap='+sap),200).rows;
+    assert.equal((await lookup(admin,'000123'))[0].unit_price,100);
+    assert.equal((await lookup(admin,'300'))[0].unit_price,null);
+    assert.ok(!('unit_price' in (await lookup(keeper,'000123'))[0]));
+    const exportStock=async c=>sheet(status(await c.request('/api/stock.xlsx?part_no=00099'),200),'Ton kho LX02');
+    assert.equal((await exportStock(keeper)).K1,undefined);
+    assert.doesNotMatch(status(await keeper.request('/api/stock.csv'),200).toString(),/Giá\/ĐVT|Tổng giá trị/);
+    const out=await exportStock(admin);
+    assert.equal(out.K1.v,'Giá/ĐVT');assert.equal(out.L1.v,'Tổng giá trị');
+    assert.equal(out.K2.v,100);assert.equal(out.L2.v,out.E2.v*100);
+    const grant=async view_prices=>{
+      status(await admin.request('/api/users/viewer',{method:'PUT',body:{role:'viewer',active:true,view_prices}}),200);
+      status(await viewer.request('/api/stock'),401);
+      status(await login(viewer,'viewer',changed),200);
+    };
+    await grant(true);
+    try{
+      assert.deepEqual(await lookup(viewer,'000123'),[]);
+      assert.equal((await lookup(viewer,'200'))[0].unit_price,0);
+      const updated=status(await upload(admin,route,mk([['200',12.25]],['SAP','Unit Price']),opts),200);
+      assert.equal(updated.updated,1);
+      assert.equal((await lookup(viewer,'200'))[0].unit_price,12.25);
+      assert.match(status(await viewer.request('/api/stock.csv?sap=200'),200).toString(),/Tổng giá trị/);
+      status(await upload(viewer,route,file,opts),403);
+    }finally{await grant(false);}
+    assert.ok(!('unit_price' in (await lookup(viewer,'200'))[0]));
+  });
+
   await t.test('Mượn vật tư: ghi chú, xác nhận, hoàn trả và phân quyền',async()=>{
     const item={material:'200',bin:'0201-B',uom:'KG',qty:2};
     const baseRequest={action:'create',...item,request_type:'loan',note:'Dùng thử máy'};

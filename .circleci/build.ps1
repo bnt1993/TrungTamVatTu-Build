@@ -6,7 +6,7 @@ if ($env:CIRCLECI -ne 'true') {
 }
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $root = (Get-Location).Path
-$temp = Join-Path $env:TEMP ("bnt374-" + [guid]::NewGuid().ToString('N'))
+$temp = Join-Path $env:TEMP ("bnt375-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -84,7 +84,7 @@ Invoke-Checked dotnet.exe @('publish','desktop/TrungTamVatTu.Desktop.csproj','-c
 $exe = Join-Path $dist 'TrungTamVatTu.Desktop.exe'
 foreach ($file in @($env:RUST_SERVER_BIN,$exe)) {
     $meta = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
-    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.7\.4(\.|$)') {
+    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.7\.5(\.|$)') {
         throw "Invalid publisher or version in $file"
     }
 }
@@ -118,4 +118,4 @@ Copy-Item -LiteralPath RECOVERY-374.md -Destination $release
 Copy-Item -LiteralPath docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.7.2.pdf -Destination $release
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 "$hash  TrungTamVatTu.Desktop.exe" | Set-Content -Path "$release\SHA256.txt" -Encoding ASCII
-Write-Host "BNT Works Desktop v3.7.4 x64 SHA256 $hash"
+Write-Host "BNT Works Desktop v3.7.5 x64 SHA256 $hash"

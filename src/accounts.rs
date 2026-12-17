@@ -50,7 +50,7 @@ fn verify(p:&str,h:&str)->bool{p.len()<=72&&bcrypt::verify(p,h).unwrap_or(false)
 fn name(b:&Value,id:&str)->String{let n=field(&b["name"],160);if n.is_empty(){id.to_owned()}else{n}}
 pub fn session(db:&Connection,token:&str,roles:&[&str],allow_must:bool)->Result<Value>{
     if token.len()!=64||!token.bytes().all(|b|b.is_ascii_hexdigit()){return Err(Error::new(401,"Chưa đăng nhập hoặc phiên đã hết hạn"))}
-    let u=one(db,"SELECT u.id,u.name,u.title,u.role,u.scope,u.must,u.view_all_requests FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=? AND s.exp>? AND u.active=1 AND (u.must=0 OR u.temp_until IS NULL OR u.temp_until>?2)",&[json!(session_key(token)),json!(ms())])?;
+    let u=one(db,"SELECT u.id,u.name,u.title,u.role,u.scope,u.must,u.view_all_requests,u.view_prices FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=? AND s.exp>? AND u.active=1 AND (u.must=0 OR u.temp_until IS NULL OR u.temp_until>?2)",&[json!(session_key(token)),json!(ms())])?;
     if u.is_null(){return Err(Error::new(401,"Chưa đăng nhập hoặc phiên đã hết hạn"))}
     if n(&u,"must")!=0&&!allow_must{return Err(Error(axum::http::StatusCode::FORBIDDEN,json!({"error":"Cần đổi mật khẩu mặc định trước khi sử dụng","must":1})))}
     if !roles.is_empty()&&!roles.contains(&text(&u,"role").as_str()){return Err(Error::new(403,"Tài khoản không đủ quyền"))}Ok(u)
@@ -105,7 +105,7 @@ pub fn password(db:&mut Connection,u:&Value,token:&str,b:&Value)->Result<String>
     tx.commit()?;
     Ok(replacement)
 }
-pub fn all(db:&Connection)->Result<Value>{Ok(json!(rows(db,"SELECT id,name,title,role,scope,active,must,view_all_requests FROM users ORDER BY id COLLATE NOCASE",&[])?))}
+pub fn all(db:&Connection)->Result<Value>{Ok(json!(rows(db,"SELECT id,name,title,role,scope,active,must,view_all_requests,view_prices FROM users ORDER BY id COLLATE NOCASE",&[])?))}
 fn admin_current(db:&Connection,u:&Value,token:&str)->Result<()>{
     let r=session(db,token,&["admin"],false)?;if r["id"]!=u["id"]{return Err(Error::new(403,"Phiên đã thay đổi."))}Ok(())
 }
@@ -117,7 +117,7 @@ pub fn create(db:&mut Connection,u:&Value,token:&str,b:&Value)->Result<Value>{
     check_retired_id(&tx,&id)?;
     if !one(&tx,"SELECT 1 FROM users WHERE id=? COLLATE NOCASE",&[json!(id)])?.is_null(){return Err(Error::bad("ID đã tồn tại"))}
     exec(&tx,"INSERT INTO users(id,name,title,hash,defhash,must,role,scope,active) VALUES(?,?,?,?,?,1,?,?,1)",&[json!(id),json!(name(b,&id)),json!(field(&b["title"],160)),json!(h),json!(h),json!(r),json!(scope)])?;set_temporary_deadline(&tx,&id)?;
-    tx.execute("UPDATE users SET view_all_requests=? WHERE id=?",rusqlite::params![b["view_all_requests"]==true,id])?;
+    tx.execute("UPDATE users SET view_all_requests=?,view_prices=? WHERE id=?",rusqlite::params![b["view_all_requests"]==true,b["view_prices"]==true && r!="admin",id])?;
     audit(&tx,&text(u,"id"),"Tạo tài khoản",&id)?;tx.commit()?;Ok(json!({"ok":1}))
 }
 pub fn remove(db:&mut Connection,u:&Value,token:&str,id:&str)->Result<Value>{
@@ -149,6 +149,13 @@ pub fn update(db:&mut Connection,u:&Value,token:&str,id:&str,b:&Value)->Result<V
         text(&old, "scope")
     };
     exec(&tx,"UPDATE users SET name=?,title=?,role=?,scope=?,active=? WHERE id=?",&[json!(name(b,id)),json!(field(&b["title"],160)),json!(r),json!(scope),json!(active),json!(id)])?;
+    if let Some(allowed)=b["view_prices"].as_bool(){
+        let allowed=allowed && r!="admin";
+        if tx.execute("UPDATE users SET view_prices=?1 WHERE id=?2 AND view_prices<>?1",rusqlite::params![allowed,id])?>0 {
+            if id!=text(u,"id"){tx.execute("DELETE FROM sessions WHERE uid=?",[id])?;}
+            audit(&tx,&text(u,"id"),"Quyền xem giá",&format!("{id} · {allowed}"))?;
+        }
+    }
     if let Some(allowed)=b["view_all_requests"].as_bool(){
         if tx.execute("UPDATE users SET view_all_requests=?1 WHERE id=?2 AND view_all_requests<>?1",rusqlite::params![allowed,id])?>0 {
             if id!=text(u,"id"){tx.execute("DELETE FROM sessions WHERE uid=?",[id])?;}

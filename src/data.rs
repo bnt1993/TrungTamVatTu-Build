@@ -8,6 +8,18 @@ pub fn connect(path:&Path)->Result<Connection>{let db=Connection::open(path)?;db
     db.create_scalar_function("vn_lower",1,rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,|ctx|{
         Ok(ctx.get::<Option<String>>(0)?.unwrap_or_default().to_lowercase())
     })?;
+    // The needle list is constant for a filter. Split once per connection,
+    // then lowercase the candidate once per row even for 100 search terms.
+    let mut lists = HashMap::<Vec<u8>, Vec<String>>::new();
+    db.create_scalar_function("stock_contains",2,rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,move |ctx|{
+        let Some(value)=ctx.get::<Option<String>>(0)? else {return Ok(false)};
+        let rusqlite::types::ValueRef::Text(key)=ctx.get_raw(1) else {return Ok(false)};
+        if !lists.contains_key(key){
+            lists.insert(key.to_vec(),String::from_utf8_lossy(key).lines().map(str::to_owned).collect());
+        }
+        let value=value.to_lowercase();
+        Ok(lists[key].iter().any(|term| value.contains(term.as_str())))
+    })?;
     Ok(db)}
 pub fn init(path:&Path)->Result<()>{
     let mut db=connect(path)?;db.pragma_update(None,"journal_mode","WAL")?;db.execute_batch(include_str!("schema.sql"))?;
@@ -19,6 +31,7 @@ pub fn init(path:&Path)->Result<()>{
         ("material_requests","cart_id","INTEGER"),
         ("material_requests","revision","INTEGER NOT NULL DEFAULT 1"),
         ("material_requests","search_text","TEXT"),("material_requests","owner_label","TEXT"),
+        ("users","view_prices","INTEGER NOT NULL DEFAULT 0"),
         ("users","view_all_requests","INTEGER NOT NULL DEFAULT 0"),
         ("material_requests","transfer_verified_by","TEXT"),
         ("material_requests","transfer_verified_at","TEXT"),
@@ -167,6 +180,7 @@ fn parse_import_files(files:&[(String,axum::body::Bytes)],kind:&str,scope:&str,s
     Ok(parsed)
 }
 pub fn import(db:&mut Connection,u:&Value,token:&str,k:&str,files:&[(String,axum::body::Bytes)],fields:&Q,preview:bool)->Result<Value>{
+    if k=="prices" && u["role"]!="admin"{return Err(Error::new(403,"Chỉ quản trị toàn kho được nhập giá."))}
     let scope=text(u,"scope");let uid=text(u,"id");let stock=k=="stock";if !stock{usage_kind(k)?;if !scope.is_empty(){return Err(Error::new(403,"Chỉ tài khoản toàn kho được cập nhật nguồn lịch sử và mã máy."))}}
     let fingerprints=files.iter().map(|(_,bytes)|sha(bytes)).collect::<Vec<_>>();
     let digest=if fingerprints.len()==1{fingerprints[0].clone()}else{sha(fingerprints.join(":").as_bytes())};
@@ -176,7 +190,7 @@ pub fn import(db:&mut Connection,u:&Value,token:&str,k:&str,files:&[(String,axum
         Some(if stock{n(&latest(db)?,"id")}else{revision(db,k)?})
     }else{q(fields,"revision").parse::<i64>().ok()};
     if !preview&&!direct&&(q(fields,"digest")!=digest||(stock&&q(fields,"scopeToken")!=scope_token)||q(fields,"revision").parse::<i64>().is_err()){return Err(Error::new(409,"File hoặc phạm vi đã thay đổi. Hãy kiểm tra lại trước khi cập nhật."))}
-    let parsed=parse_import_files(files,k,&scope,direct&&!stock)?;
+    let parsed=parse_import_files(files,k,&scope,direct&&!stock&&k!="prices")?;
     let tx=db.transaction_with_behavior(if preview{TransactionBehavior::Deferred}else{TransactionBehavior::Immediate})?;
     // Revalidate principal after Excel parsing; do not allow a concurrent role/scope change to authorize a stale import.
     let principal=crate::accounts::session(&tx,token,&["admin","keeper"],false)?;
@@ -200,10 +214,13 @@ pub fn import(db:&mut Connection,u:&Value,token:&str,k:&str,files:&[(String,axum
         let batch=append_batch(&tx,k,&parsed.data,&filename,&uid,&scope,&at,&stats,false)?;
         if stock{exec(&tx,"INSERT INTO imports(file,rows,uid,at,scope,replaced,sheet,mode,added,updated,unchanged,zeroed,missing) VALUES(?,?,?,?,?,0,?,'merge',?,?,?,?,?)",&[json!(filename),json!(parsed.data.len()),json!(uid),json!(at),json!(scope),json!(parsed.sheet),stats["added"].clone(),stats["updated"].clone(),stats["unchanged"].clone(),stats["zeroed"].clone(),stats["missing"].clone()])?;}
         else{exec(&tx,"INSERT INTO usage_imports(kind,file,rows,added,updated,unchanged,uid,at) VALUES(?,?,?,?,?,?,?,?)",&[json!(k),json!(filename),json!(parsed.data.len()),stats["added"].clone(),stats["updated"].clone(),stats["unchanged"].clone(),json!(uid),json!(at)])?;}
-        audit(&tx,&uid,if stock{"Nhập LX02"}else if k=="history"{"Nhập History"}else if k=="total"{"Nhập Database"}else{"Nhập BM No"},&format!("{filename} · phiên {batch}"))?;res["batch"]=json!(batch);
+        audit(&tx,&uid,if stock{"Nhập LX02"}else if k=="history"{"Nhập History"}else if k=="prices"{"Nhập giá vật tư"}else if k=="total"{"Nhập Database"}else{"Nhập BM No"},&format!("{filename} · phiên {batch}"))?;res["batch"]=json!(batch);
     }tx.commit()?;Ok(res)
 }
-fn archive_access(u:&Value)->(String,Vec<Value>){if text(u,"scope").is_empty(){("1=1".into(),vec![])}else{("b.source='stock' AND b.uid=? AND b.scope=?".into(),vec![u["id"].clone(),u["scope"].clone()])}}
+fn archive_access(u:&Value)->(String,Vec<Value>){if text(u,"scope").is_empty(){
+    let filter=if u["role"]=="admin"{"1=1"}else{"b.source<>'prices'"};
+    (filter.into(),vec![])
+}else{("b.source='stock' AND b.uid=? AND b.scope=?".into(),vec![u["id"].clone(),u["scope"].clone()])}}
 pub fn archive_list(db:&Connection,u:&Value,qv:&Q,file:&str)->Result<Value>{
     let(mut w,mut a)=archive_access(u);let source=q(qv,"source");if !source.is_empty(){cols(source)?;w.push_str(" AND b.source=?");a.push(json!(source));}
     let mut sum=one(db,&format!("SELECT COUNT(*) batches,COALESCE(SUM(b.rows),0) rows FROM database_batches b WHERE {w}"),&a)?;
@@ -225,7 +242,7 @@ pub fn archive_export(db:&Connection,u:&Value,id:i64)->Result<(String,Vec<Vec<Va
     let data:Value=serde_json::from_slice(&raw)?;let c=cols(&k)?;
     if data["version"]!=1||data["source"]!=k||data["fields"]!=json!(c){return Err(Error::internal("archive schema"))}
     let arr=data["rows"].as_array().ok_or_else(||Error::internal("archive rows"))?;if arr.len()!=count as usize||arr.len()>MAX_ROWS{return Err(Error::internal("archive count"))}
-    let mut out=vec![];for r in arr{let r=r.as_array().filter(|r|r.len()==c.len()).ok_or_else(||Error::internal("archive row"))?;out.push(if matches!(k.as_str(),"stock"|"total"){r.clone()}else{r[1..].to_vec()});}Ok((k,out))
+    let mut out=vec![];for r in arr{let r=r.as_array().filter(|r|r.len()==c.len()).ok_or_else(||Error::internal("archive row"))?;out.push(if matches!(k.as_str(),"stock"|"total"|"prices"){r.clone()}else{r[1..].to_vec()});}Ok((k,out))
 }
 // Consistent SQLite backup while readers remain active. A failed backup aborts
 // startup migration only when explicitly invoked as part of maintenance.

@@ -3,9 +3,23 @@ use rusqlite::Connection;
 use serde_json::{json,Value};
 use std::collections::{HashMap,HashSet};
 fn machine_access(scope:&str,outer:&str)->(String,Vec<Value>){if scope.is_empty(){return("1=1".into(),vec![])}let(s,a)=scope_sql(scope,"s");(format!("NOT EXISTS (SELECT 1 FROM stock s WHERE s.material={outer}.material AND NOT COALESCE({s},0))"),a)}
+// One cell per line for text, preserving spaces, commas and literal wildcards.
+fn stock_terms(raw:&str,label:&str,limit:usize)->Result<Option<Value>>{
+    let mut seen=HashSet::new();
+    let mut terms=Vec::new();
+    for cell in raw.split(['\r','\n','\t']).map(str::trim).filter(|s|!s.is_empty()){
+        if cell.chars().count()>limit{
+            return Err(Error::bad(format!("{label} tối đa {limit} ký tự mỗi dòng.")))
+        }
+        let term=cell.to_lowercase();
+        if seen.insert(term.clone()){terms.push(term)}
+        if terms.len()>100{return Err(Error::bad(format!("{label} tối đa 100 giá trị khác nhau.")))}
+    }
+    Ok((!terms.is_empty()).then(||json!(terms.join("\n"))))
+}
 pub fn stock_filter(qv:&Q,scope:&str)->Result<(String,Vec<Value>)>{
     let(s,mut a)=scope_sql(scope,"");let mut c=vec![s];
-    for(k,f)in [("name","vn_lower(descr)"),("bin","bin"),("plant","plant"),("sloc","sloc"),("stype","stype")]{
+    for(k,f)in [("bin","bin"),("plant","plant"),("sloc","sloc"),("stype","stype")]{
         let v=q(qv,k).trim().chars().take(200).collect::<String>();if !v.is_empty(){c.push(format!("{f} LIKE ? ESCAPE '\\'"));a.push(json!(format!("%{}%",like(&v.to_lowercase()))))}
     }
     let mut codes=vec![];let mut seen=HashSet::new();for code in q(qv,"sap").split(|c:char|c.is_whitespace()||c==','||c==';').filter(|s|!s.is_empty()){if seen.insert(code){codes.push(code)}}
@@ -25,12 +39,30 @@ pub fn stock_filter(qv:&Q,scope:&str)->Result<(String,Vec<Value>)>{
         },
         _=>return Err(Error::bad("Bộ lọc điểm đặt hàng lại không hợp lệ.")),
     }
-    let eq=q(qv,"equipment").trim();if !eq.is_empty(){if eq.chars().count()>80{return Err(Error::bad("Mã máy tối đa 80 ký tự."))}let(s,b)=machine_access(scope,"stock");c.push(s);a.extend(b);c.push("EXISTS (SELECT 1 FROM repair_usage ru WHERE ru.material=stock.material AND ru.equipment LIKE ? ESCAPE '\\')".into());a.push(json!(format!("%{}%",like(eq))));}
+    if let Some(names)=stock_terms(q(qv,"name"),"Tên vật tư",200)?{
+        c.push("stock_contains(stock.descr,?)".into());
+        a.push(names);
+    }
+    if let Some(parts)=stock_terms(q(qv,"part_no"),"Mã phụ tùng",200)?{
+        c.push("stock.material IN (SELECT key FROM material_planning WHERE stock_contains(part_no,?))".into());
+        a.push(parts);
+    }
+    if let Some(machines)=stock_terms(q(qv,"equipment"),"BM No",80)?{
+        let(access,args)=machine_access(scope,"stock");
+        c.push(access);a.extend(args);
+        c.push("stock.material IN (SELECT material FROM repair_usage WHERE stock_contains(equipment,?))".into());
+        a.push(machines);
+    }
     Ok((format!("WHERE {}",c.join(" AND ")),a))
 }
 const PLANNING_JOIN:&str="LEFT JOIN material_planning p ON p.key=stock.material";
 
-fn stock_order(qv:&Q,scope:&str)->(String,Vec<Value>){
+fn price_columns(allowed:bool)->(&'static str,&'static str){
+    if !allowed{return ("","")}
+    (",pr.unit_price AS unit_price",
+     "LEFT JOIN material_prices pr ON pr.key=stock.material")
+}
+fn stock_order(qv:&Q,scope:&str,prices:bool)->(String,Vec<Value>){
     let mut args=vec![];
     let direction=if q(qv,"dir")=="desc"{"DESC"}else{"ASC"};
     let column=match q(qv,"sort"){
@@ -38,6 +70,7 @@ fn stock_order(qv:&Q,scope:&str)->(String,Vec<Value>){
         "descr"=>"descr COLLATE NOCASE",
         "qty"=>"qty","gr"=>"gr","stype"=>"stype","plant"=>"plant","sloc"=>"sloc",
         "uom"=>"uom COLLATE NOCASE",
+        "unit_price" if prices=>"pr.unit_price",
         "part_no"=>"NULLIF(p.part_no,'') COLLATE NOCASE",
         "order_type"=>"NULLIF(p.order_type,'') COLLATE NOCASE",
         "min_lot_size"=>"p.min_lot_size","reorder_point"=>"p.reorder_point",
@@ -57,9 +90,10 @@ fn machine_index(db:&Connection,stock:&[Value],scope:&str)->Result<HashMap<Strin
         for r in rows(db,&sql,&b)?{out.insert(text(&r,"material"),r);}
     }Ok(out)
 }
-pub fn stock(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
+pub fn stock(db:&Connection,qv:&Q,scope:&str,prices:bool)->Result<Value>{
+    let(price,join)=price_columns(prices);
     let(w,a)=stock_filter(qv,scope)?;
-    let(order,sort_args)=stock_order(qv,scope);
+    let(order,sort_args)=stock_order(qv,scope,prices);
     let lookup=q(qv,"view")=="lookup";
     let sum=if lookup {
         one(db,&format!("SELECT COUNT(*) n FROM stock {w}"),&a)?
@@ -69,10 +103,10 @@ pub fn stock(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
     };
     let size=size(q(qv,"size"),&[25,50,100,200],50);let page=page(n(&sum,"n"),size,q(qv,"page"));let mut b=a.clone();b.extend(sort_args);b.extend([json!(size),json!((n(&page,"page")-1)*size)]);
     let mut rs=rows(db,&format!(
-        "SELECT {},p.order_type,p.min_lot_size,p.reorder_point,p.part_no, \
+        "SELECT {},p.order_type,p.min_lot_size,p.reorder_point,p.part_no{price}, \
          (SELECT SUM(b.qty) FROM stock b WHERE b.material=stock.material AND b.bin=stock.bin \
           AND COALESCE(b.uom,'')=COALESCE(stock.uom,'')) AS bin_qty FROM stock \
-         {PLANNING_JOIN} {w} {order} LIMIT ? OFFSET ?",STOCK.join(",")
+         {PLANNING_JOIN} {join} {w} {order} LIMIT ? OFFSET ?",STOCK.join(",")
     ),&b)?;
     let map=machine_index(db,&rs,scope)?;for r in &mut rs{if let Some(m)=map.get(&text(r,"material")){r["machineCount"]=m["n"].clone();r["machines"]=json!(text(m,"codes").split(", ").take(2).collect::<Vec<_>>());}else{r["machineCount"]=json!(0);r["machines"]=json!([]);}}
     if lookup {return Ok(json!({"rows":rs,"sum":sum,"size":size,"page":page["page"],"pages":page["pages"],"last":data::latest(db)?}))}
@@ -84,11 +118,21 @@ pub fn stock(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
 }
 pub const EXPORT_H:&[&str]=&["Mã SAP","Vị trí Bin","Tên vật tư","Mã phụ tùng","Số lượng","Đơn vị","Kiểu đặt hàng","Điểm đặt hàng lại","Lô đặt hàng tối thiểu","BM No"];
 pub const HISTORY_EXPORT_H:&[&str]=&["Mã SAP","Ngày hạch toán","Loại giao dịch","Movement Type","Số lượng","ĐVT","Nhà máy","Kho","Cost Center","Chứng từ","Dòng chứng từ","Đơn mua","Order","Nội dung"];
-pub fn stock_export(db:&Connection,qv:&Q,scope:&str)->Result<Vec<Vec<Value>>>{
+pub fn stock_export(db:&Connection,qv:&Q,scope:&str,prices:bool)->Result<Vec<Vec<Value>>>{
+    let(price,join)=price_columns(prices);
     let(w,mut a)=stock_filter(qv,scope)?;if count(db,&format!("SELECT COUNT(*) n FROM stock {w}"),&a)?>MAX_ROWS as i64{return Err(Error::new(413,"Thu hẹp kết quả còn tối đa 150.000 dòng."))}
-    let (order,sort_args)=stock_order(qv,scope);a.extend(sort_args);
-    let fields=&["material","bin","descr","part_no","qty","uom","order_type","reorder_point","min_lot_size"];let rs=rows(db,&format!("SELECT {} FROM stock {PLANNING_JOIN} {w} {order}",fields.join(",")),&a)?;let map=machine_index(db,&rs,scope)?;
-    Ok(rs.iter().map(|r|{let mut data=arr(r,fields);data.push(json!(map.get(&text(r,"material")).map(|x|text(x,"codes").chars().take(30000).collect::<String>()).unwrap_or_default()));data}).collect())
+    let (order,sort_args)=stock_order(qv,scope,prices);a.extend(sort_args);
+    let fields=&["material","bin","descr","part_no","qty","uom","order_type","reorder_point","min_lot_size"];let rs=rows(db,&format!("SELECT {}{price} FROM stock {PLANNING_JOIN} {join} {w} {order}",fields.join(",")),&a)?;let map=machine_index(db,&rs,scope)?;
+    Ok(rs.iter().map(|r|{let mut data=arr(r,fields);data.push(json!(map.get(&text(r,"material")).map(|x|text(x,"codes").chars().take(30000).collect::<String>()).unwrap_or_default()));
+        if prices{
+            let amount=match (r["unit_price"].as_f64(),r["qty"].as_f64()){
+                (Some(p),Some(qty))=>json!(p*qty),
+                _=>Value::Null,
+            };
+            data.extend([r["unit_price"].clone(),amount]);
+        }
+        data
+    }).collect())
 }
 pub fn csv(headers:&[&str],rs:&[Vec<Value>])->String{
     fn cell(v:&Value)->String{if v.is_number(){return val(v)}let s=val(v);let trimmed=s.trim_start_matches(|c:char|c.is_whitespace()||c.is_control());let s=if trimmed.starts_with(['=','+','-','@'])||s.starts_with(['\t','\r','\n']){format!("'{s}")}else{s};format!("\"{}\"",s.replace('"',"\"\""))}

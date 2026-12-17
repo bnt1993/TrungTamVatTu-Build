@@ -364,7 +364,7 @@ html{scrollbar-gutter:stable}
 #search-list>p{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 #search-list>p+p{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
 @media(min-width:761px){
-  #st .stock-filter-grid{grid-template-columns:minmax(0,1.35fr) minmax(0,1.15fr) minmax(0,.8fr) minmax(0,1fr);gap:8px}
+  #st .stock-filter-grid{grid-template-columns:minmax(0,1.5fr) minmax(0,1.15fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,1fr);gap:8px}
   #st .stock-filter-grid :is(textarea,input:not([type=checkbox]),select){
     box-sizing:border-box;height:34px;min-height:34px;padding:5px 8px;
   }
@@ -626,11 +626,11 @@ html:has(#login:not([hidden])){scrollbar-gutter:auto}
 #st #stock-scroll :is(.planning-col,.machine-cell,th[data-s=machine]){display:none}
 #st #stock-scroll table{min-width:680px;width:100%;table-layout:fixed}
 #st #stock-scroll :is(td,th){padding:5px 8px;min-width:0;white-space:normal;overflow-wrap:anywhere}
-#thead th[data-s=bin]{width:12%}
-#thead th[data-s=material]{width:16%}
-#thead th[data-s=part_no]{width:22%}
-#thead th[data-s=qty]{width:10%}
-#thead th[data-s=uom]{width:9%}
+#thead th[data-s=bin]{width:9.5%}
+#thead th[data-s=material]{width:13%}
+#thead th[data-s=part_no]{width:18%}
+#thead th[data-s=qty]{width:9%}
+#thead th[data-s=uom]{width:8%}
 #thead th.num button{margin-left:auto}
 #st #rows .stock-part{font-variant-numeric:tabular-nums}
 #st #rows .sap-cell{user-select:none;touch-action:manipulation}
@@ -950,3 +950,23 @@ dialog.ops-dialog{width:min(750px,94vw);max-width:94vw;max-height:90dvh;overflow
 .forecast-kpis .kpi strong{font-size:clamp(18px,2vw,24px);white-space:normal;overflow-wrap:anywhere}
 .forecast-kpis .kpi small{overflow-wrap:anywhere}
 @media(max-width:640px){.forecast-kpis.usage-kpis{grid-template-columns:1fr}}
+
+#st .stock-filter-grid .wide{min-width:0}
+#st .stock-filter-grid textarea{width:100%;line-height:22px;resize:vertical;max-height:160px}
+#st .stock-filter-grid label small:not(:empty){display:inline;color:var(--accent-hi);font-weight:600}
+#st .stock-filter-grid textarea.has-list:focus{height:90px}
+#excel-preview{overflow-wrap:anywhere}
+@media(min-width:981px){
+  #st .stock-filter-grid>.wide{grid-template-columns:auto minmax(0,1fr);align-items:center}
+  #st .stock-filter-grid .check-label{margin-right:0;white-space:nowrap}
+}
+@media(min-width:761px) and (max-width:980px){
+  #st .stock-filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  #st .stock-filter-grid>.wide{grid-column:span 2}
+}
+
+#st .stock-filter-grid textarea.has-list:not(:focus){height:56px}
+#thead th[data-s=unit_price]{width:15%}
+#st #stock-scroll.with-prices table{min-width:745px}
+#st #stock-scroll .stock-price{font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere}
+#price-source a{font-weight:650;text-decoration:underline;color:inherit}

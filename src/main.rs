@@ -55,6 +55,9 @@ fn origin_check(s:&AppState,method:&Method,h:&HeaderMap)->Result<()>{
         if a.origin()!=b.origin()||!matches!(a.scheme(),"http"|"https"){return Err(Error::new(403,"Nguồn yêu cầu không hợp lệ"))}
     }Ok(())
 }
+fn stock_route(path:&str)->bool{
+    matches!(path,"/api/stock"|"/api/stock.csv"|"/api/stock.xlsx")
+}
 async fn input(req:Request)->Result<Input>{
     let content=headerstr(req.headers(),"content-type").to_owned();
     let import=req.uri().path().starts_with("/api/import")||req.uri().path().starts_with("/api/usage/import/");
@@ -86,7 +89,8 @@ async fn input(req:Request)->Result<Input>{
         if files.is_empty(){return Err(Error::bad("Chưa chọn file Excel"))}
         Ok(Input{json:json!({}),upload:Some(Upload{files,fields})})
     }else{
-        let bytes=to_bytes(req.into_body(),100*1024).await.map_err(|_|Error::new(413,"Yêu cầu quá lớn."))?;
+        let limit=if stock_route(req.uri().path())||req.uri().path()=="/api/search-history"{256*1024}else{100*1024};
+        let bytes=to_bytes(req.into_body(),limit).await.map_err(|_|Error::new(413,"Yêu cầu quá lớn."))?;
         let json=if bytes.is_empty(){json!({})}else{serde_json::from_slice(&bytes).map_err(|_|Error::bad("Dữ liệu yêu cầu không hợp lệ."))?};
         Ok(Input{json,upload:None})
     }
@@ -166,6 +170,7 @@ fn request_page(db:&Connection,filter:&str,args:&[Value],wanted:&str,managed:boo
 fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Response>{
     let u=accounts::session(db,token,&[],path=="/api/me")?;
     let scope=text(&u,"scope");let role=text(&u,"role");
+    let prices=role=="admin"||n(&u,"view_prices")==1;
     let guard=|roles:&[&str]|if roles.contains(&role.as_str()){Ok(())}else{Err(Error::new(403,"Tài khoản không đủ quyền"))};
     match path{
         "/api/me"=>{let mut user=u; user["server_version"]=json!(env!("CARGO_PKG_VERSION")); user["material_requests"]=json!(true);user["password_requests"]=json!(true); reply(user)},
@@ -270,12 +275,22 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
             reply(photos::folder_status(&s.db,role=="admin")?)
         },
         "/api/stock/photos"=>photos::serve(db,&s.db,qv,&scope),
-        "/api/stock"=>reply(query::stock(db,qv,&scope)?),
-        "/api/stock.csv"=>download("lx02.csv","text/csv; charset=utf-8",query::csv(query::EXPORT_H,&query::stock_export(db,qv,&scope)?).into_bytes()),
-        "/api/stock.xlsx"=>xlsx("lx02",query::EXPORT_H,&query::stock_export(db,qv,&scope)?,"Ton kho LX02"),
+        "/api/stock"=>reply(query::stock(db,qv,&scope,prices)?),
+        "/api/stock.csv"|"/api/stock.xlsx"=>{
+            let mut headers=query::EXPORT_H.to_vec();
+            if prices{headers.extend(["Giá/ĐVT","Tổng giá trị"]);}
+            let values=query::stock_export(db,qv,&scope,prices)?;
+            if path.ends_with(".csv"){
+                download("lx02.csv","text/csv; charset=utf-8",query::csv(&headers,&values).into_bytes())
+            }else{xlsx("lx02",&headers,&values,"Ton kho LX02")}
+        },
+        "/api/prices/template.xlsx"=>{
+            guard(&["admin"])?;require_global(&u)?;
+            xlsx("mau-gia-vat-tu",excel::PRICE_H,&[],"Gia vat tu")
+        },
         "/api/imports"=>{guard(&["admin","keeper"])?;let mut w=String::new();let mut a=vec![];if role=="keeper"&&!scope.is_empty(){w="WHERE uid=?".into();a.push(u["id"].clone());}
             reply(json!(rows(db,&format!("SELECT id,file,rows,uid,at,scope,replaced,sheet,mode,added,updated,unchanged,zeroed,missing FROM imports {w} ORDER BY id DESC LIMIT 100"),&a)?))},
-        "/api/usage/sources"=>{guard(&["admin","keeper"])?;require_global(&u)?;let mut res=json!({});for k in ["history","machines","total"]{let t=excel::table(k)?;res[k]=json!({"total":count(db,&format!("SELECT COUNT(*) n FROM {t}"),&[])?,"last":one(db,"SELECT file,rows,added,updated,unchanged,at,uid FROM usage_imports WHERE kind=? ORDER BY id DESC LIMIT 1",&[json!(k)])?});}reply(res)},
+        "/api/usage/sources"=>{guard(&["admin","keeper"])?;require_global(&u)?;let mut res=json!({});for k in ["history","machines","total","prices"]{if k=="prices" && role!="admin"{continue}let t=excel::table(k)?;res[k]=json!({"total":count(db,&format!("SELECT COUNT(*) n FROM {t}"),&[])?,"last":one(db,"SELECT file,rows,added,updated,unchanged,at,uid FROM usage_imports WHERE kind=? ORDER BY id DESC LIMIT 1",&[json!(k)])?});}reply(res)},
         "/api/usage/latest-dates"=>reply(query::movement_dates(db,qv,&scope)?),
         "/api/usage/material"=>reply(query::usage(db,qv,&scope)?),
         "/api/usage/history.xlsx"=>xlsx("lich-su-su-dung",query::HISTORY_EXPORT_H,&query::history_export(db,qv,&scope)?,"Lich su SAP"),
@@ -443,7 +458,15 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
 }
 fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Input)->Result<Response>{
     let mut db=data::connect(&s.db)?;
-    if method==Method::GET{
+    // Long pasted lists can exceed the URL limit. POST uses the same
+    // read-only routing, scope checks, sorting and export filters as GET.
+    let posted;
+    let qv=if method==Method::POST && stock_route(path){
+        posted=serde_json::from_value::<Q>(i.json.clone())
+            .map_err(|_|Error::bad("Bộ lọc tồn kho không hợp lệ."))?;
+        &posted
+    }else{qv};
+    if method==Method::GET || (method==Method::POST && stock_route(path)){
         let tx=db.transaction_with_behavior(TransactionBehavior::Deferred)?;
         let r=read_api(&tx,s,token,path,qv)?;tx.commit()?;return Ok(r)
     }
@@ -470,7 +493,7 @@ fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Inpu
             return reply(json!({"ok":true}))
         }
         let mut filters=json!({});
-        for key in ["sap","name","equipment","plant","sloc","stype","qty","reorder"] {
+        for key in ["sap","name","part_no","equipment","plant","sloc","stype","qty","reorder"] {
             if let Some(value)=i.json[key].as_str().map(str::trim).filter(|v|!v.is_empty()) {
                 filters[key]=json!(value);
             }
@@ -478,7 +501,7 @@ fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Inpu
         if filters==json!({}){return Err(Error::bad("Chưa nhập điều kiện tra cứu."))}
         filters["exact"]=json!(i.json["exact"]==true);
         let encoded=filters.to_string();
-        if encoded.len()>32768{return Err(Error::bad("Điều kiện tra cứu quá dài."))}
+        if encoded.len()>256*1024{return Err(Error::bad("Điều kiện tra cứu quá dài."))}
         tx.execute("INSERT INTO stock_searches(owner,filters,searched) VALUES(?,?,?) ON CONFLICT(owner,filters) DO UPDATE SET searched=excluded.searched,uses=uses+1",rusqlite::params![owner,encoded,now()])?;
         tx.execute("DELETE FROM stock_searches WHERE owner=?1 AND pinned=0 AND id NOT IN (SELECT id FROM stock_searches WHERE owner=?1 AND pinned=0 ORDER BY searched DESC,id DESC LIMIT 100)",[owner])?;
         tx.commit()?;

@@ -61,6 +61,11 @@ CREATE TABLE IF NOT EXISTS stock_searches(
     UNIQUE(owner,filters)
 );
 
+CREATE TABLE IF NOT EXISTS material_prices(
+    key TEXT PRIMARY KEY NOT NULL,
+    unit_price REAL NOT NULL CHECK(unit_price>=0)
+);
+
 CREATE TABLE IF NOT EXISTS material_planning(
     key TEXT PRIMARY KEY NOT NULL,
     order_type TEXT NOT NULL,

@@ -13,12 +13,13 @@ namespace InventoryDesktop;
 // Never use an address supplied in a packet or send credentials over UDP.
 internal sealed class WarehouseLan : IDisposable
 {
-    const int DiscoveryPort = 31735, TransportPort = 31736;
+    const int DiscoveryPort = 31735;
+    internal const int TransportPort = 3000;
     const string Protocol = "BNT-TTVT/1 ";
     static readonly SslApplicationProtocol AppProtocol = new("bnt-warehouse/1");
     static readonly IPAddress Loop = IPAddress.Loopback;
 
-    internal sealed record Peer(IPAddress Address, string Pin, string Name, int Port = TransportPort);
+    internal sealed record Peer(IPAddress Address, string Pin, string Name, int Port = TransportPort, bool Direct = false);
     internal static string Code(string pin) => $"{pin[..4]}-{pin[4..8]}-{pin[8..12]}-{pin[12..16]}";
     static bool ValidPin(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);
     static string Fingerprint(X509Certificate cert) => cert.GetCertHashString(HashAlgorithmName.SHA256);
@@ -28,6 +29,35 @@ internal sealed class WarehouseLan : IDisposable
         var b = ip.GetAddressBytes();
         return b.Length == 4 && (b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
             || (b[0] == 192 && b[1] == 168));
+    }
+
+    // Accept only canonical private IPv4 literals. A pasted legacy URL is
+    // address input only. It never selects plaintext transport.
+    internal static IPAddress? DirectAddress(string input)
+    {
+        string text = input.Trim();
+        if (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) text = text[7..];
+        if (text.EndsWith('/')) text = text[..^1];
+        if (text.EndsWith(":3000", StringComparison.Ordinal)) text = text[..^5];
+        return IPAddress.TryParse(text, out var ip) && Private(ip) && ip.ToString() == text ? ip : null;
+    }
+
+    // V3.8.0 used "lan" and "lan|fingerprint". Keep the same identity when
+    // switching between discovery and direct mode, including after DHCP changes.
+    internal sealed record Target(string? Saved, IPAddress? Address)
+    {
+        public string Setting => Address != null ? $"lan|{Saved}|{Address}" : Saved == null ? "lan" : "lan|" + Saved;
+        public static Target? Read(string value)
+        {
+            if (value == "lan") return new(null, null);
+            if (DirectAddress(value) is { } legacy) return new(null, legacy);
+            var parts = value.Split('|');
+            if (parts.Length is not (2 or 3) || parts[0] != "lan") return null;
+            string? pin = parts[1].Length == 0 ? null : parts[1];
+            if (pin != null && !ValidPin(pin)) return null;
+            if (parts.Length == 2) return pin == null ? null : new Target(pin, null);
+            return DirectAddress(parts[2]) is { } ip ? new Target(pin, ip) : null;
+        }
     }
 
     sealed record Subnet(IPAddress Address, IPAddress Mask)
@@ -54,8 +84,12 @@ internal sealed class WarehouseLan : IDisposable
         catch (NetworkInformationException) { return Array.Empty<Subnet>(); }
     }
 
+    public string Endpoints => Networks() is { Length: > 0 } nets
+        ? string.Join(", ", nets.Select(n => $"{n.Address}:{TransportPort}")) : "Chưa có IPv4 LAN riêng";
+    public bool CanDiscover => discovery != null;
     public string Description => $"{Environment.MachineName} · Mã {Code(Pin)}\n" +
-        (Networks() is { Length: > 0 } nets ? string.Join(", ", nets.Select(n => n.Address.ToString())) : "Chưa có IPv4 LAN riêng");
+        Endpoints + "\nMáy trạm chỉ cần nhập phần IP. Ứng dụng tự dùng cổng 3000." +
+        (CanDiscover ? "" : "\nKhông bật được tự tìm qua UDP. Hãy nhập IP trực tiếp.");
     public string Pin { get; }
 
     static X509Certificate2 Identity(string? profile)
@@ -157,14 +191,24 @@ internal sealed class WarehouseLan : IDisposable
         testing = test;
         backend = new Uri(test ? LocalServer.TestAddress : LocalServer.Address).Port;
         destination = peer;
-        listener = new TcpListener(peer != null || test ? Loop : IPAddress.Any, test ? 0 : peer == null ? TransportPort : backend);
+        listener = new TcpListener(peer != null || test ? Loop : IPAddress.Any, peer == null ? TransportPort : test ? 0 : backend);
         try
         {
             if (peer == null)
             {
                 identity = Identity(profile);
-                discovery = new UdpClient(AddressFamily.InterNetwork) { ExclusiveAddressUse = true };
-                discovery.Client.Bind(new IPEndPoint(test ? Loop : IPAddress.Any, test ? 0 : DiscoveryPort));
+                // UDP discovery is optional. A busy/blocked UDP port must not
+                // prevent direct TCP connections or stop the local warehouse.
+                try
+                {
+                    discovery = new UdpClient(AddressFamily.InterNetwork) { ExclusiveAddressUse = true };
+                    discovery.Client.Bind(new IPEndPoint(test ? Loop : IPAddress.Any, test ? 0 : DiscoveryPort));
+                }
+                catch (SocketException) when (!test)
+                {
+                    discovery?.Dispose();
+                    discovery = null;
+                }
                 Pin = Fingerprint(identity);
             }
             else Pin = peer.Pin;
@@ -195,6 +239,7 @@ internal sealed class WarehouseLan : IDisposable
                 if (!(testing ? IPAddress.IsLoopback(ip) : Networks().Any(n => n.Contains(ip)))) continue;
                 await udp.SendAsync(Encoding.ASCII.GetBytes($"{query} {Pin} {name}"), msg.RemoteEndPoint, ct);
             }
+            catch (ObjectDisposedException) { break; }
             catch (SocketException) { await Task.Delay(100); }
             catch (Exception) when (ct.IsCancellationRequested) { break; }
         }
@@ -224,9 +269,30 @@ internal sealed class WarehouseLan : IDisposable
         await Task.WhenAll(send, receive);
     }
 
-    static async Task<SslStream> Connect(Peer peer, CancellationToken ct, bool test)
+    // The first handshake only reads the public certificate. Reject it before
+    // allowing any application traffic. Reconnect with the exact fingerprint
+    // and ask the operator to compare it before starting the station listener.
+    internal static async Task<Peer> DirectPeer(IPAddress address, string? saved, int port = TransportPort, bool test = false)
     {
-        if (!test && !Networks().Any(n => n.Contains(peer.Address))) throw new IOException("Máy chính không còn trong mạng LAN.");
+        var peer = new Peer(address, saved ?? "", address.ToString(), port, true);
+        if (saved != null) return peer;
+        string? observed = null;
+        try
+        {
+            using var unexpected = await Connect(peer, CancellationToken.None, test, value => observed = value);
+        }
+        catch (AuthenticationException) when (observed != null)
+        {
+            return peer with { Pin = observed };
+        }
+        throw new AuthenticationException("Không đọc được mã nhận diện Máy chính.");
+    }
+
+    static async Task<SslStream> Connect(Peer peer, CancellationToken ct, bool test, Action<string>? inspect = null)
+    {
+        if (test ? !IPAddress.IsLoopback(peer.Address) : !Private(peer.Address) ||
+            (!peer.Direct && !Networks().Any(n => n.Contains(peer.Address))))
+            throw new IOException("Cần địa chỉ IPv4 nội bộ của Máy chính.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(5000);
         var tcp = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
@@ -234,7 +300,12 @@ internal sealed class WarehouseLan : IDisposable
         {
             await tcp.ConnectAsync(peer.Address, peer.Port, timeout.Token);
             var tls = new SslStream(tcp.GetStream(), false, (_,cert,_,_) =>
-                cert != null && Fingerprint(cert) == peer.Pin);
+            {
+                if (cert == null) return false;
+                string pin = Fingerprint(cert);
+                if (inspect != null) { inspect(pin); return false; }
+                return pin == peer.Pin;
+            });
             try
             {
                 await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions {
@@ -260,6 +331,7 @@ internal sealed class WarehouseLan : IDisposable
     async Task<SslStream> OpenRemote(CancellationToken ct)
     {
         var original = destination!;
+        if (original.Direct) return await Connect(original, ct, testing);
         try { return await Connect(original, ct, testing); }
         catch (Exception) when (!testing && !ct.IsCancellationRequested) { }
         // Coalesce simultaneous WebView reconnects after a DHCP change.
@@ -299,7 +371,9 @@ internal sealed class WarehouseLan : IDisposable
             }
             var ip = ((IPEndPoint)incoming.Client.RemoteEndPoint!).Address;
             var local = ((IPEndPoint)incoming.Client.LocalEndPoint!).Address;
-            if (!(testing ? IPAddress.IsLoopback(ip) : Networks().Any(n => n.Address.Equals(local) && n.Contains(ip)))) return;
+            // Routed company VLANs can reach the chosen private address directly.
+            // Broadcast discovery remains confined to the local subnet.
+            if (!(testing ? IPAddress.IsLoopback(ip) : Private(local) && Private(ip))) return;
             using var secure = new SslStream(incoming.GetStream());
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(6000);
@@ -330,18 +404,34 @@ internal sealed class WarehouseLan : IDisposable
         if (!subnet.Contains(IPAddress.Parse("192.168.5.3")) || subnet.Contains(IPAddress.Parse("192.168.6.3")) ||
             subnet.Contains(Loop) || Private(IPAddress.Parse("8.8.8.8")) || subnet.Broadcast.ToString() != "192.168.5.255")
             throw new IOException("LAN subnet check failed");
+        var sample = IPAddress.Parse("10.12.34.56");
+        foreach (var text in new[] { "10.12.34.56", " 10.12.34.56:3000 ", "http://10.12.34.56:3000/" })
+            if (!sample.Equals(DirectAddress(text))) throw new IOException("Direct address parsing failed");
+        foreach (var text in new[] { "10.0.0.1:80", "8.8.8.8", "127.0.0.1", "10.1", "10.0.0.1/x", "user@10.0.0.1", "10.0.0.256" })
+            if (DirectAddress(text) != null) throw new IOException("Accepted invalid IP");
         using var host = new WarehouseLan(null, null, true);
+        var config = new Target(host.Pin, sample);
+        if (Target.Read(config.Setting) != config || Target.Read("lan|" + host.Pin)?.Saved != host.Pin ||
+            Target.Read("lan||10.12.34.56")?.Address?.Equals(sample) != true || Target.Read("lan|bad|10.12.34.56") != null ||
+            (await DirectPeer(sample, host.Pin)).Port != 3000)
+            throw new IOException("Direct configuration failed");
         int udpPort = ((IPEndPoint)host.discovery!.Client.LocalEndPoint!).Port;
         var found = await Query(null, udpPort, CancellationToken.None);
         if (found.Count != 1 || found[0].Pin != host.Pin) throw new IOException("LAN discovery failed");
         var stale = new UdpReceiveResult(Encoding.ASCII.GetBytes("old " + host.Pin + " PC"), new IPEndPoint(Loop, udpPort));
         if (Parse(stale, "new", udpPort) != null || Parse(stale, "old", 0) != null)
             throw new IOException("Accepted an unrelated discovery response");
-        var peer = found[0] with { Port = host.Port };
+        // Exercise the direct path with UDP deliberately shut down.
+        host.discovery.Dispose();
+        var peer = await DirectPeer(Loop, null, test: true);
+        if (!peer.Direct || peer.Port != 3000 || host.Port != 3000 || peer.Pin != host.Pin) throw new IOException("Direct host lookup failed");
         using var station = new WarehouseLan(peer, null, true);
         using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
             { Timeout = TimeSpan.FromSeconds(12) };
         string body = await http.GetStringAsync($"http://127.0.0.1:{station.Port}/health");
+        using var resumed = new WarehouseLan(await DirectPeer(Loop, config.Saved, test: true), null, true);
+        if (body != await http.GetStringAsync($"http://127.0.0.1:{resumed.Port}/health"))
+            throw new IOException("Reopening the saved host failed");
         if (!body.Contains("version")) throw new IOException("LAN health failed");
         try
         {

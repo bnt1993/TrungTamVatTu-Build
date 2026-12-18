@@ -1,4 +1,4 @@
-# Trung tâm Vật tư V3.8.0
+# Trung tâm Vật tư V3.8.1
 
 ## Trước khi nâng cấp
 
@@ -10,20 +10,23 @@
 
 ## Kết nối
 
-### Tự kết nối qua LAN bằng ứng dụng Windows
+### Kết nối trực tiếp bằng IP trong ứng dụng Windows
 
-1. Trên máy đang giữ kho, chọn **Đổi kết nối → Máy chính**, để trống địa chỉ, nhấn **Tiếp tục** rồi xác nhận chia sẻ trên mạng nội bộ tin cậy. Mở lại ứng dụng nếu đã đổi kết nối. Cấu hình Máy chính cũ chỉ chạy cục bộ cho đến khi bật chia sẻ theo cách này. Vẫn dùng dữ liệu tại vị trí hiện có.
-2. Xem mã trên thanh trên cùng. Nhấp phải biểu tượng khay hệ thống → **Địa chỉ máy chủ** để xem tên máy, mã và IP hiện tại. Giữ Máy chính chạy, kể cả khi thu nhỏ. Chỉ chạy một Máy chính cho mỗi kho.
-3. Trên máy khác, chạy cùng phiên bản EXE, chọn **Máy trạm**, để trống địa chỉ, nhấn **Tiếp tục**. Nếu vừa đổi chế độ, mở lại ứng dụng. Đối chiếu mã với Máy chính rồi xác nhận và đăng nhập. Nếu có nhiều máy, chọn **No** để xem máy kế tiếp. Không nhập IP, không cài chứng chỉ gốc và không chia sẻ thư mục chứa data.db.
-4. Máy trạm lưu dấu vân tay chứng chỉ và tự tìm lại Máy chính khi IP đổi. Nếu đổi tài khoản Windows vận hành kho hoặc thay chứng chỉ, xác minh lại với người quản lý kho rồi chọn **Đổi kết nối → Máy trạm → Chọn lại Máy chính**. Kiểm tra mã mới trước khi đăng nhập.
+1. Cập nhật cùng phiên bản EXE trên Máy chính và Máy trạm. Máy chính ở bản mới dùng TCP 3000 thay cho TCP 31736. Dừng hẳn bản cũ ở khay hệ thống trước khi chạy bản mới.
+2. Trên máy giữ kho, chọn **Đổi kết nối → Máy chính**, để trống địa chỉ, nhấn **Tiếp tục**, đồng ý chia sẻ rồi mở lại ứng dụng. Nếu đã bật chia sẻ LAN ở bản trước thì giữ nguyên chế độ. Cần giữ Máy chính chạy. Không chia sẻ thư mục dữ liệu.
+3. Đọc địa chỉ trên thanh trên cùng. Nhấp vào đó hoặc mở **Địa chỉ máy chủ** ở khay hệ thống để xem các IP khi máy có nhiều card mạng. Ví dụ nếu thấy **192.168.1.20:3000** thì IP cần gửi cho người dùng là **192.168.1.20**.
+4. Trong EXE trên máy khác, chọn **Máy trạm** và nhập **192.168.1.20** (thay bằng IP nội bộ thực tế). Ứng dụng tự thêm cổng 3000. Có thể dán cả IP kèm cổng. Nhấn **Tiếp tục** rồi mở lại nếu được yêu cầu. Khi thấy mã đối chiếu, chỉ xác nhận nếu khớp với mã trên Máy chính. Sau đó đăng nhập. Ứng dụng ghi nhớ IP và dấu vân tay chứng chỉ cho các lần sau.
+5. Khi IP thay đổi, sửa IP trong **Đổi kết nối**. Nếu app báo lỗi ngay lúc mở, chọn **Hủy** để sửa IP. Chỉ đánh dấu **Chọn lại Máy chính** khi chuyển máy hoặc đã xác nhận việc đổi chứng chỉ với người phụ trách kho. Đổi tài khoản Windows vận hành kho cũng có thể thay đổi chứng chỉ.
 
-**Khi không thấy kho** hãy kiểm tra hai máy dùng cùng mạng con IPv4 riêng qua Ethernet hoặc Wi-Fi và có thể liên lạc trực tiếp. Máy chính nhận gói tìm kiếm UDP 31735 và kết nối TLS qua TCP 31736. Nếu chính sách công ty chặn, nhờ IT cho phép ứng dụng trên đúng mạng nội bộ. Giữ TCP 31734 chỉ trên loopback. Không mở cổng ra Internet. Chế độ **Chạy riêng trên máy này** không chia sẻ LAN.
+**Nếu chưa kết nối được** hãy kiểm tra Máy chính hiển thị địa chỉ kèm cổng 3000. Địa chỉ cần thuộc dải IPv4 nội bộ 10.x.x.x, 172.16.x.x đến 172.31.x.x hoặc 192.168.x.x. Hai máy có thể khác mạng con nếu công ty cho phép kết nối trực tiếp. Khi hết thời gian chờ, nhờ IT kiểm tra đường mạng và TCP 3000 từ máy trạm tới máy giữ kho. Giới hạn quyền truy cập cho các máy được phép. Không mở cổng ra Internet. TCP 31734 chỉ dùng trên từng máy.
+
+**Tự tìm khi để trống địa chỉ Máy trạm** vẫn dùng UDP 31735 trong cùng mạng con và tự tìm lại máy đã ghép khi IP thay đổi. Nếu mạng chặn UDP, hãy nhập IP. Chế độ chạy riêng không chia sẻ LAN. Kết nối IP dùng TLS của ứng dụng, không dùng trình duyệt HTTP.
 
 ### Dùng địa chỉ HTTPS do IT cấp
 
-Đây là tùy chọn cho trình duyệt, mạng khác VLAN hoặc khi không dùng được tìm kiếm tự động. Cấu hình này dùng proxy HTTPS trên máy giữ kho, chứng chỉ hợp lệ được các máy trạm tin cậy và tên máy chủ do IT quản lý.
+Đây là tùy chọn cho trình duyệt hoặc khi công ty đã có proxy HTTPS. Cấu hình này dùng proxy HTTPS trên máy giữ kho, chứng chỉ hợp lệ được các máy trạm tin cậy và tên máy chủ do IT quản lý.
 
-1. Trỏ DNS nội bộ của kho về Máy chính. Chỉ cho phép máy trạm được duyệt kết nối cổng HTTPS. Khi dùng proxy, không cần mở cổng 3000, 31735 hoặc 31736 ra mạng.
+1. Trỏ DNS nội bộ của kho về Máy chính. Chỉ cho phép máy trạm được duyệt kết nối cổng HTTPS. Khi dùng proxy, không cần mở cổng 3000 hoặc 31735 ra mạng.
 2. Proxy chỉ nhận đúng tên kho, chuyển yêu cầu đến 127.0.0.1:3000. Giữ Host và Origin, ghi đè X-Forwarded-For bằng IP máy trạm, hỗ trợ kết nối sự kiện dài, thời gian nhập và tải lên ít nhất 61 MiB. Không ghi cookie, mật khẩu, nội dung biểu mẫu hay tệp vào log. Ví dụ Caddyfile dùng chứng chỉ do IT cung cấp. Thay tất cả tên máy và đường dẫn mẫu.
 
 ```caddyfile
@@ -37,7 +40,7 @@ https://kho.example.com {
 
 3. Chọn **Máy chính**, nhập địa chỉ HTTPS gốc vào ô địa chỉ chia sẻ, chẳng hạn `https://kho.example.com`. Nhấn **Tiếp tục**. Nếu đang thay đổi kết nối, mở lại ứng dụng.
 
-4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 3.8.0 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
+4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 3.8.1 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
 
 ## Tài khoản
 

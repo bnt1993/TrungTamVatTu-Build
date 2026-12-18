@@ -6,7 +6,7 @@ jobs:
       image: windows-server-2022-gui:current
       shell: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
     resource_class: windows.medium
-    working_directory: 'C:\bnt380'
+    working_directory: 'C:\bnt381'
     environment:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
@@ -15,17 +15,17 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Test LAN discovery, TLS, recovery, migration, Excel exports and package Desktop 3.8.0
+          name: Test direct IP port 3000, LAN discovery, TLS, recovery, migration, Excel exports and package Desktop 3.8.1
           no_output_timeout: 25m
           command: |
             $ErrorActionPreference = 'Stop'
             & .\.circleci\build.ps1
       - store_artifacts:
           path: release
-          destination: V3.8.0-Windows-x64
+          destination: V3.8.1-Windows-x64
 
 workflows:
-  desktop-380:
+  desktop-381:
     jobs:
       - windows-x64:
           filters:

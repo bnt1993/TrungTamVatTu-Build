@@ -316,7 +316,7 @@ internal sealed partial class InventoryWindow : Form
         test = smoke;
         Result = test ? 1 : 0;
         config = Path.Combine(home, "connection.txt");
-        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.8.0";
+        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.8.1";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize = new Size(740, 540);
         Size = new Size(1280, 840);
@@ -358,48 +358,96 @@ internal sealed partial class InventoryWindow : Form
     WarehouseLan? lan;
     string LanInfo => secureOrigin ?? lan?.Description ?? "Chưa chia sẻ LAN. Chọn Đổi kết nối → Máy chính, để trống địa chỉ và mở lại ứng dụng.";
 
-    async Task<string?> ConnectLan(string target)
+    static string DirectFailure(Exception ex, bool paired)
     {
-        string? saved = target == "lan" ? null : target[4..];
+        return ex switch
+        {
+            System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.ConnectionRefused } =>
+                "Máy đích từ chối kết nối. Kiểm tra Máy chính đã mở chia sẻ LAN bằng bản mới và cổng 3000 không bị ứng dụng khác chiếm.",
+            System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.NetworkUnreachable or System.Net.Sockets.SocketError.HostUnreachable } =>
+                "Không có đường mạng tới IP này. Kiểm tra IP Máy chính và kết nối mạng nội bộ.",
+            OperationCanceledException => "Quá thời gian chờ. Kiểm tra IP, đường mạng và quyền truy cập TCP 3000 trên Máy chính.",
+            System.Security.Authentication.AuthenticationException when paired =>
+                "Không xác thực được Máy chính đã lưu. Kiểm tra IP và mã trên Máy chính. Chỉ chọn lại máy khi đã xác minh thay đổi.",
+            System.Security.Authentication.AuthenticationException =>
+                "Không xác thực được máy chủ. Hãy dùng cùng bản ứng dụng và kiểm tra đồng hồ trên hai máy.",
+            _ => "Không kết nối được. Kiểm tra Máy chính đang chạy và mạng cho phép TCP 3000.\n" + ex.Message
+        };
+    }
+
+    async Task<string?> ConnectLan(WarehouseLan.Target target)
+    {
         while (!IsDisposed)
         {
-            status.Text = "Đang tìm Máy chính trong mạng LAN…";
-            var peers = await WarehouseLan.Discover(CancellationToken.None);
+            string? saved = target.Saved;
+            bool direct = target.Address != null;
+            string endpoint = $"{target.Address}:{WarehouseLan.TransportPort}";
+            WarehouseLan.Peer[] matches = Array.Empty<WarehouseLan.Peer>();
+            string problem;
+            if (target.Address is { } ip)
+            {
+                status.Text = $"Đang kết nối {endpoint}…";
+                try
+                {
+                    var peer = await WarehouseLan.DirectPeer(ip, saved);
+                    await WarehouseLan.Verify(peer);
+                    matches = new[] { peer };
+                    problem = "Chưa xác nhận Máy chính.";
+                }
+                catch (Exception ex) { problem = DirectFailure(ex, saved != null); }
+            }
+            else
+            {
+                status.Text = "Đang tìm Máy chính trong mạng LAN…";
+                var peers = await WarehouseLan.Discover(CancellationToken.None);
+                matches = peers.Where(p => saved == null || p.Pin == saved).ToArray();
+                problem = matches.Length > 0 ? "Chưa kết nối được với Máy chính đã chọn." :
+                    saved != null ? "Không tìm thấy Máy chính đã lưu." : "Chưa tìm thấy Máy chính trong mạng LAN.";
+                problem += "\nNếu mạng chặn tự tìm, chọn Hủy rồi nhập IP Máy chính. Hai máy cần cùng bản mới.";
+            }
             if (IsDisposed) return null;
-            var matches = peers.Where(p => saved == null || p.Pin == saved).ToArray();
             foreach (var peer in matches)
             {
                 if (saved == null)
                 {
-                    string question = $"Máy chính  {peer.Name}  ({peer.Address})\nMã đối chiếu  {WarehouseLan.Code(peer.Pin)}\n\n" +
-                        "Trên Máy chính, mở biểu tượng khay hệ thống → Địa chỉ máy chủ. Chỉ chọn Yes khi mã trùng khớp.\n" +
-                        "No để xem máy khác. Cancel để dừng.";
-                    var answer = MessageBox.Show(this, question, "Xác nhận Máy chính", MessageBoxButtons.YesNoCancel,
+                    string name = direct ? endpoint : $"{peer.Name}  ({peer.Address}:3000)";
+                    string question = $"Máy chính  {name}\nMã đối chiếu  {WarehouseLan.Code(peer.Pin)}\n\n" +
+                        "Đối chiếu với mã trên thanh trên cùng của Máy chính. Chỉ chọn Yes khi mã trùng khớp." +
+                        (direct ? "" : "\nNo để xem máy khác. Cancel để dừng.");
+                    var answer = MessageBox.Show(this, question, "Xác nhận Máy chính",
+                        direct ? MessageBoxButtons.YesNo : MessageBoxButtons.YesNoCancel,
                         MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
                     if (answer == DialogResult.Cancel) return null;
                     if (answer != DialogResult.Yes) continue;
                 }
-                try { await WarehouseLan.Verify(peer); }
-                catch (Exception) { continue; }
+                if (!direct)
+                {
+                    try { await WarehouseLan.Verify(peer); }
+                    catch (Exception) { continue; }
+                }
                 if (IsDisposed) return null;
                 try { lan = WarehouseLan.Station(peer); }
                 catch (System.Net.Sockets.SocketException)
                 {
                     throw new IOException("Cổng nội bộ 31734 đang được dùng. Kiểm tra ứng dụng kho ở phiên Windows khác.");
                 }
-                string choice = "lan|" + peer.Pin;
-                if (target != choice) File.WriteAllText(config, choice);
-                status.Text = $"Máy trạm · {peer.Name} · {WarehouseLan.Code(peer.Pin)}";
-                return choice;
+                string choice = (target with { Saved = peer.Pin }).Setting;
+                if (File.ReadAllText(config).Trim() != choice) File.WriteAllText(config, choice);
+                status.Text = $"Máy trạm · {peer.Address}:3000 · {WarehouseLan.Code(peer.Pin)}";
+                // Keep the same WebView profile when only the route/IP changes.
+                return "lan|" + peer.Pin;
             }
-            string problem = matches.Length > 0 ? "Chưa kết nối được với Máy chính đã chọn." :
-                saved != null ? "Không tìm thấy Máy chính đã lưu. Ứng dụng sẽ không tự chuyển sang kho khác." :
-                "Chưa tìm thấy Máy chính trong mạng LAN.";
-            if (MessageBox.Show(this, problem + "\nKiểm tra Máy chính đã bật chia sẻ LAN, hai máy cùng mạng và tường lửa cho phép UDP 31735, TCP 31736.\nThử lại để tìm tiếp, hoặc Hủy để đổi kết nối.",
-                "Kết nối kho", MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) == DialogResult.Cancel)
+            string hint = direct ? $"{endpoint}\n{problem}\nChọn Hủy để đổi IP." : problem;
+            if (MessageBox.Show(this, hint, "Kết nối kho", MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) == DialogResult.Cancel)
             {
-                ChooseConnection();
-                return null;
+                if (!ChooseConnection()) return null;
+                var next = WarehouseLan.Target.Read(File.ReadAllText(config).Trim());
+                if (next == null)
+                {
+                    MessageBox.Show(this, "Mở lại ứng dụng để dùng chế độ mới.", "Đã lưu kết nối");
+                    return null;
+                }
+                target = next;
             }
         }
         return null;
@@ -419,7 +467,7 @@ internal sealed partial class InventoryWindow : Form
     {
         using var box = new Form
         {
-            Text = "Kết nối kho vật tư · V3.8.0", Font = new Font("Segoe UI", 10),
+            Text = "Kết nối kho vật tư · V3.8.1", Font = new Font("Segoe UI", 10),
             ClientSize = new Size(568, 534), AutoScroll = true, StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
         };
@@ -430,16 +478,18 @@ internal sealed partial class InventoryWindow : Form
         };
         Label Help(string text, int y, int height) => new Label { Text = text, Left = 42, Top = y, Width = 500, Height = height };
         var remote = Mode("Máy trạm · Kết nối kho hiện có", 12, wasRemote);
-        var address = new TextBox { Left = 42, Top = 48, Width = 498, Text = wasRemote && WarehouseUrl(old) ? old : "", PlaceholderText = "Để trống để tự tìm Máy chính qua LAN" };
-        var paired = old.StartsWith("lan|", StringComparison.Ordinal) && old.Length == 68;
-        var hint = Help("Chỉ nhập nếu dùng địa chỉ HTTPS do IT cấp.", 82, 28);
-        var forget = new CheckBox { Left = 42, Top = 106, Width = 500, Height = 27, Visible = paired,
-            Text = paired ? "Chọn lại Máy chính (đã lưu mã " + WarehouseLan.Code(old[4..]) + ")" : "" };
+        var previous = WarehouseLan.Target.Read(old);
+        var address = new TextBox { Left = 42, Top = 48, Width = 498,
+            Text = wasRemote && WarehouseUrl(old) ? old : previous?.Address?.ToString() ?? "",
+            PlaceholderText = "IP Máy chính, ví dụ 192.168.1.20" };
+        var hint = Help("Tự dùng cổng 3000. Để trống để tự tìm, hoặc nhập HTTPS.", 82, 28);
+        var forget = new CheckBox { Left = 42, Top = 106, Width = 500, Height = 27, Visible = previous?.Saved != null,
+            Text = previous?.Saved is { } pin ? "Chọn lại Máy chính (đã lưu mã " + WarehouseLan.Code(pin) + ")" : "" };
         var host = Mode("Máy chính · Chia sẻ kho qua LAN và sao lưu", 136, IsHost(old));
         var shareAddress = new TextBox {
             Left = 42, Top = 167, Width = 498,
             Text = old.StartsWith(SharedHostPrefix, StringComparison.Ordinal) ? old[SharedHostPrefix.Length..] : "",
-            PlaceholderText = "Để trống để tự nhận IP LAN của máy này"
+            PlaceholderText = "Để trống để chia sẻ qua IP máy này, cổng 3000"
         };
         var hostHelp = Help("Chỉ nhập nếu đã có proxy HTTPS. Không cần điền IP.", 201, 36);
         var auto = new CheckBox { Left = 42, Top = 239, Width = 500, Height = 30, Text = "Chạy nền khi đăng nhập Windows", Checked = !File.Exists(Path.Combine(profileRoot,"manual-start")) };
@@ -468,16 +518,16 @@ internal sealed partial class InventoryWindow : Form
             string choice = host.Checked ? LanHost : "local";
             if (remote.Checked)
             {
-                if (string.IsNullOrWhiteSpace(address.Text))
-                    choice = paired && !forget.Checked ? old : "lan";
-                else if (!Uri.TryCreate(address.Text.Trim(), UriKind.Absolute, out var uri) ||
-                    uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo != "" ||
-                    uri.AbsolutePath != "/" || uri.Query != "" || uri.Fragment != "" || uri.Host == "")
+                string input = address.Text.Trim();
+                var ip = WarehouseLan.DirectAddress(input);
+                if (input.Length == 0 || ip != null)
+                    choice = new WarehouseLan.Target(forget.Checked ? null : previous?.Saved, ip).Setting;
+                else if (WarehouseUrl(input)) choice = new Uri(input).AbsoluteUri;
+                else
                 {
-                    MessageBox.Show(box, "Nhập địa chỉ HTTPS của máy chủ, gồm cổng nếu có.");
+                    MessageBox.Show(box, "Nhập IPv4 nội bộ của Máy chính, ví dụ 192.168.1.20 hoặc 192.168.1.20:3000. Nếu dùng proxy, nhập địa chỉ HTTPS.");
                     return;
                 }
-                else choice = uri.AbsoluteUri;
             }
             try
             {
@@ -523,9 +573,10 @@ internal sealed partial class InventoryWindow : Form
             string target = test ? (Environment.GetEnvironmentVariable("INVENTORY_TEST_HOST")=="1" ? "host" : "local") : File.ReadAllText(config).Trim();
             bool host=IsHost(target);
             bool local = target == "local" || host;
-            bool station = target == "lan" || target.StartsWith("lan|", StringComparison.Ordinal);
+            var route = WarehouseLan.Target.Read(target);
+            bool station = route != null;
             if (!local && !station && !WarehouseUrl(target))
-                throw new IOException("Hãy chọn Máy trạm và để trống địa chỉ để tự tìm qua LAN, hoặc nhập HTTPS do IT cấp.");
+                throw new IOException("Hãy chọn Máy trạm rồi nhập IP Máy chính, hoặc nhập HTTPS do IT cấp.");
             secureOrigin = SharedOrigin(target);
             if (local && !test)
             {
@@ -537,7 +588,7 @@ internal sealed partial class InventoryWindow : Form
             }
             if (station)
             {
-                string? choice = await ConnectLan(target);
+                string? choice = await ConnectLan(route!);
                 if (choice == null) { Close(); return; }
                 target = choice;
             }
@@ -565,12 +616,14 @@ internal sealed partial class InventoryWindow : Form
                 try
                 {
                     lan = WarehouseLan.Host(profileRoot, server);
-                    status.Text = "Máy chính · LAN · Mã " + WarehouseLan.Code(lan.Pin);
+                    status.Text = "Máy chính · " + lan.Endpoints.Split(',')[0] + " · Mã " + WarehouseLan.Code(lan.Pin);
+                    status.ToolTipText = lan.Description;
+                    status.Click += (_, _) => MessageBox.Show(this, LanInfo, "Địa chỉ cho máy trạm");
                 }
                 catch (Exception ex)
                 {
                     status.Text = "Máy chính · Chưa chia sẻ LAN";
-                    MessageBox.Show(this, "Kho vẫn mở trên máy này. Không bật được LAN. Kiểm tra UDP 31735, TCP 31736 và kho chứng chỉ cá nhân Windows.\n" + ex.Message, "Chia sẻ LAN");
+                    MessageBox.Show(this, "Kho vẫn mở trên máy này. Không bật được LAN. Kiểm tra cổng TCP 3000 có bị chiếm và kho chứng chỉ cá nhân Windows.\n" + ex.Message, "Chia sẻ LAN");
                 }
             }
             if (host && test)
@@ -583,7 +636,7 @@ internal sealed partial class InventoryWindow : Form
                     throw new IOException("Missing automatic backups");
             }
             var core = view.CoreWebView2;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.8.0';");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.8.1';");
             if (local) await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryPhotoPicker=true;window.inventoryDataPicker=true;");
             if (!local)
             {
@@ -592,7 +645,7 @@ internal sealed partial class InventoryWindow : Form
                 try
                 {
                     using var info = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync(new Uri(url, "/health")));
-                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.8.0")
+                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.8.1")
                         Text += " · Máy chủ khác phiên bản, hãy cập nhật";
                 }
                 catch (Exception) { Text += " · Chưa xác định được phiên bản máy chủ"; }

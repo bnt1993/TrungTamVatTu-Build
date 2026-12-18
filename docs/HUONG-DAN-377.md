@@ -1,4 +1,4 @@
-# Trung tâm Vật tư V3.8.1
+# Trung tâm Vật tư V3.8.2
 
 ## Trước khi nâng cấp
 
@@ -10,6 +10,15 @@
 
 ## Kết nối
 
+### Truy cập bằng Edge hoặc Chrome qua địa chỉ Máy chính
+
+1. Dừng bản cũ trong khay hệ thống, mở bản mới trên máy đang giữ kho. Chọn **Đổi kết nối → Máy chính**, để trống ô địa chỉ HTTPS, tích **Cho phép truy cập bằng trình duyệt (HTTP nội bộ)** rồi nhấn **Tiếp tục**. Đọc cảnh báo và chỉ đồng ý nếu mạng nội bộ được công ty cho phép. Mở lại ứng dụng.
+2. Nhấp phải biểu tượng khay hệ thống, chọn **Sao chép địa chỉ web**. Nếu có nhiều card mạng, xem **Địa chỉ máy chủ** và chọn IP mà máy trạm truy cập được. Luôn để Máy chính chạy.
+3. Trên máy người dùng, dán cả đường dẫn vào Edge hoặc Chrome, ví dụ http://192.168.1.20:3000 rồi đăng nhập bằng tài khoản kho. Không cần cài EXE trên máy dùng trình duyệt. Dùng IP của Máy chính hiện tại, gồm cả http:// và cổng 3000.
+4. Nếu IP Máy chính thay đổi, mở lại ứng dụng trên Máy chính rồi gửi đường dẫn mới. Nếu chỉ máy khác không truy cập được, kiểm tra kết nối TCP 3000 và chính sách mạng với IT. Nếu máy báo chưa bật truy cập web, kiểm tra lại tùy chọn ở bước 1 và bảo đảm đã thoát hẳn bản cũ.
+
+**Phạm vi chia sẻ**. Tùy chọn web mặc định tắt. HTTP không mã hóa mật khẩu, phiên đăng nhập hay dữ liệu. Chỉ cho phép các máy cần dùng trên mạng nội bộ tin cậy. Không chuyển tiếp cổng ra Internet. Khi cần mã hóa, dùng ứng dụng EXE hoặc proxy HTTPS do IT quản lý. Để tắt web, bỏ tích tùy chọn và mở lại Máy chính. EXE vẫn dùng kết nối mã hóa trên cùng cổng.
+
 ### Kết nối trực tiếp bằng IP trong ứng dụng Windows
 
 1. Cập nhật cùng phiên bản EXE trên Máy chính và Máy trạm. Máy chính ở bản mới dùng TCP 3000 thay cho TCP 31736. Dừng hẳn bản cũ ở khay hệ thống trước khi chạy bản mới.
@@ -20,7 +29,7 @@
 
 **Nếu chưa kết nối được** hãy kiểm tra Máy chính hiển thị địa chỉ kèm cổng 3000. Địa chỉ cần thuộc dải IPv4 nội bộ 10.x.x.x, 172.16.x.x đến 172.31.x.x hoặc 192.168.x.x. Hai máy có thể khác mạng con nếu công ty cho phép kết nối trực tiếp. Khi hết thời gian chờ, nhờ IT kiểm tra đường mạng và TCP 3000 từ máy trạm tới máy giữ kho. Giới hạn quyền truy cập cho các máy được phép. Không mở cổng ra Internet. TCP 31734 chỉ dùng trên từng máy.
 
-**Tự tìm khi để trống địa chỉ Máy trạm** vẫn dùng UDP 31735 trong cùng mạng con và tự tìm lại máy đã ghép khi IP thay đổi. Nếu mạng chặn UDP, hãy nhập IP. Chế độ chạy riêng không chia sẻ LAN. Kết nối IP dùng TLS của ứng dụng, không dùng trình duyệt HTTP.
+**Tự tìm khi để trống địa chỉ Máy trạm** vẫn dùng UDP 31735 trong cùng mạng con và tự tìm lại máy đã ghép khi IP thay đổi. Nếu mạng chặn UDP, hãy nhập IP. Chế độ chạy riêng không chia sẻ LAN. Máy trạm EXE luôn dùng TLS dù Máy chính có bật truy cập web hay không.
 
 ### Dùng địa chỉ HTTPS do IT cấp
 
@@ -40,7 +49,7 @@ https://kho.example.com {
 
 3. Chọn **Máy chính**, nhập địa chỉ HTTPS gốc vào ô địa chỉ chia sẻ, chẳng hạn `https://kho.example.com`. Nhấn **Tiếp tục**. Nếu đang thay đổi kết nối, mở lại ứng dụng.
 
-4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 3.8.1 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
+4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 3.8.2 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
 
 ## Tài khoản
 

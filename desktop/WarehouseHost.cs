@@ -132,6 +132,20 @@ internal sealed partial class InventoryWindow
         menu.Items.Add("Mở Trung tâm Vật tư", null, (_, _) => RestoreWindow());
         menu.Items.Add("Địa chỉ máy chủ", null, (_, _) => MessageBox.Show(
             LanInfo, "Địa chỉ cho máy trạm"));
+        if (lan != null && server.WebPort > 0)
+        {
+            menu.Items.Add("Sao chép địa chỉ web", null, (_, _) =>
+            {
+                string address = lan.BrowserAddress;
+                if (!address.StartsWith("http://", StringComparison.Ordinal)) { MessageBox.Show(LanInfo); return; }
+                try
+                {
+                    Clipboard.SetText(address);
+                    HostNotice("Đã sao chép " + address, ToolTipIcon.Info);
+                }
+                catch (System.Runtime.InteropServices.ExternalException) { MessageBox.Show(LanInfo); }
+            });
+        }
         menu.Items.Add("Sao lưu ngay", null, async (_, _) => await RunBackup(true));
         menu.Items.Add("Lịch và bản sao…", null, (_, _) => { RestoreWindow(); ManageBackups(); });
         menu.Items.Add("Chọn thư mục sao lưu…", null, async (_, _) =>

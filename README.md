@@ -1,12 +1,18 @@
-# Trung tâm Vật tư 3.8.1 · Windows x64
+# Trung tâm Vật tư 3.8.2 · Windows x64
 
-## Máy trạm chỉ cần nhập IP
+## Mở kho bằng trình duyệt trong LAN
+
+Trên **Máy chính**, chọn **Đổi kết nối**, để trống địa chỉ HTTPS, bật **Cho phép truy cập bằng trình duyệt (HTTP nội bộ)** rồi xác nhận và mở lại ứng dụng. Vào khay hệ thống → **Sao chép địa chỉ web**. Dán toàn bộ đường dẫn vào Edge hoặc Chrome trên máy người dùng. Ví dụ với IP 192.168.1.20, mở http://192.168.1.20:3000.
+
+HTTP mặc định tắt vì mật khẩu, phiên đăng nhập và dữ liệu đi qua mạng không được mã hóa. Chỉ bật trong mạng nội bộ tin cậy được công ty cho phép. Khi cần mã hóa, dùng EXE hoặc proxy HTTPS. Hai cách truy cập dùng chung dữ liệu và quyền tài khoản.
+
+## Máy trạm EXE chỉ cần nhập IP
 
 1. Cập nhật **cả hai máy**. Trên máy lưu kho, chọn **Đổi kết nối → Máy chính** và để trống địa chỉ. Xác nhận chia sẻ, mở lại ứng dụng và xem IP trên thanh trên cùng. Nếu đã chia sẻ LAN ở bản trước, chỉ cần mở bản mới.
 2. Trong EXE trên máy khác, chọn **Máy trạm**, nhập IP, ví dụ `192.168.1.20`. Ứng dụng tự kết nối qua TLS đến `192.168.1.20:3000`. Xác nhận khi mã đối chiếu trùng với Máy chính. Đăng nhập bằng tài khoản kho.
 3. Kết nối trực tiếp cần TCP 3000 giữa hai IP nội bộ, không cần UDP hoặc cùng mạng con. Nếu IP thay đổi, cập nhật IP ở **Đổi kết nối**. Muốn tìm tự động trong cùng mạng con, để trống địa chỉ trên Máy trạm. Chế độ đó cần thêm UDP 31735.
 
-Ứng dụng không tự thay đổi tường lửa. Chỉ chia sẻ trên mạng tin cậy và giới hạn quyền kết nối tới Máy chính cho các máy trạm được duyệt. Các máy trạm LAN dùng chung hạn mức đăng nhập sai theo IP ở dịch vụ kho. Để truy cập qua trình duyệt, xem hướng dẫn proxy HTTPS trong [hướng dẫn](docs/HUONG-DAN-377.md).
+Ứng dụng không tự thay đổi tường lửa. Chỉ chia sẻ trên mạng tin cậy và giới hạn quyền kết nối tới Máy chính cho các máy trạm được duyệt. Các máy trạm LAN dùng chung hạn mức đăng nhập sai theo IP ở dịch vụ kho. Để truy cập qua trình duyệt có mã hóa, xem mục proxy HTTPS trong [hướng dẫn](docs/HUONG-DAN-377.md).
 
 ## Mở lại kho hiện có trong V3.7.9
 
@@ -85,6 +91,6 @@ Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 8.0.428
 
 - Dự án dùng nhánh main, workflow desktop-379, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
 - Chạy kiểm thử khôi phục trên dữ liệu giả, kiểm thử API và Excel, xác minh phiên bản, thử khởi động và chuyển thư mục với hai hồ sơ thử nghiệm.
-- Khi thành công, mở Artifacts → V3.8.1-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
+- Khi thành công, mở Artifacts → V3.8.2-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
 - Để tạo lại cảnh 3D, chạy npm ci rồi npm run build trong login-scene và đối chiếu public/login-3d.js. Cập nhật SHA-256 của các tệp thay đổi trong .circleci/source.json trước khi đẩy lên main.
 - CI ký máy chủ trước khi nhúng vào Desktop và ký EXE trước khi thử khởi động nếu môi trường Windows có chứng chỉ ký mã kèm khóa riêng trong CurrentUser/My và BNT_SIGN_THUMBPRINT. Bật BNT_REQUIRE_SIGNATURE=1 để dừng phát hành khi thiếu chứng chỉ. Nếu không cấu hình, gói chưa ký. Không đưa khóa riêng vào mã nguồn. Ảnh Windows, WebView2 và một số công cụ hệ thống vẫn phụ thuộc môi trường CI.

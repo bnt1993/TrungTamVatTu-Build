@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
@@ -84,11 +85,22 @@ internal sealed class WarehouseLan : IDisposable
         catch (NetworkInformationException) { return Array.Empty<Subnet>(); }
     }
 
-    public string Endpoints => Networks() is { Length: > 0 } nets
-        ? string.Join(", ", nets.Select(n => $"{n.Address}:{TransportPort}")) : "Chưa có IPv4 LAN riêng";
+    internal static string[] LocalAddresses() => Networks().Select(n => n.Address.ToString()).Distinct().ToArray();
+    public string Endpoints => LocalAddresses() is { Length: > 0 } ips
+        ? string.Join(", ", ips.Select(ip => $"{ip}:{TransportPort}")) : "Chưa có IPv4 LAN riêng";
+    string[] BrowserUrls => server is { WebPort: > 0 } host
+        ? host.WebAddresses.Intersect(testing ? new[] { "127.0.0.1" } : LocalAddresses())
+            .Select(ip => $"http://{ip}:{TransportPort}").ToArray()
+        : Array.Empty<string>();
+    public string BrowserAddress => BrowserUrls.FirstOrDefault() ?? "Kiểm tra IP và mở lại Máy chính";
     public bool CanDiscover => discovery != null;
-    public string Description => $"{Environment.MachineName} · Mã {Code(Pin)}\n" +
-        Endpoints + "\nMáy trạm chỉ cần nhập phần IP. Ứng dụng tự dùng cổng 3000." +
+    public string Description => $"{Environment.MachineName} · Mã {Code(Pin)}\n\n" +
+        (server is { WebPort: > 0 }
+            ? (BrowserUrls is { Length: > 0 } urls
+                ? "Trình duyệt · HTTP nội bộ\n" + string.Join("\n", urls)
+                : "Địa chỉ mạng đã thay đổi. Mở lại Máy chính để cập nhật đường dẫn.")
+            : "Trình duyệt đang tắt. Vào Đổi kết nối → Máy chính → Cho phép truy cập bằng trình duyệt.") +
+        "\n\nMáy trạm EXE · chỉ cần nhập IP\n" + Endpoints +
         (CanDiscover ? "" : "\nKhông bật được tự tìm qua UDP. Hãy nhập IP trực tiếp.");
     public string Pin { get; }
 
@@ -357,6 +369,27 @@ internal sealed class WarehouseLan : IDisposable
         return await Connect(destination!, ct, testing);
     }
 
+    static async Task BrowserDisabled(NetworkStream stream, CancellationToken ct)
+    {
+        // Consume the request headers so a normal GET gets an explanation
+        // instead of an empty connection reset when sharing is disabled.
+        byte[] buffer = new byte[16384];
+        int count = 0;
+        while (count < buffer.Length)
+        {
+            int n = await stream.ReadAsync(buffer.AsMemory(count), ct);
+            if (n == 0) return;
+            count += n;
+            if (Encoding.ASCII.GetString(buffer, 0, count).Contains("\r\n\r\n")) break;
+        }
+        byte[] body = Encoding.UTF8.GetBytes("Máy chính chưa bật truy cập web cho địa chỉ này.\r\n" +
+            "Trên Máy chính, chọn Đổi kết nối → Máy chính → Cho phép truy cập bằng trình duyệt rồi mở lại ứng dụng.");
+        byte[] headers = Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\n" +
+            $"Cache-Control: no-store\r\nConnection: close\r\nContent-Length: {body.Length}\r\n\r\n");
+        await stream.WriteAsync(headers, ct);
+        await stream.WriteAsync(body, ct);
+    }
+
     async Task Handle(TcpClient incoming, CancellationToken ct)
     {
         using (incoming)
@@ -374,9 +407,27 @@ internal sealed class WarehouseLan : IDisposable
             // Routed company VLANs can reach the chosen private address directly.
             // Broadcast discovery remains confined to the local subnet.
             if (!(testing ? IPAddress.IsLoopback(ip) : Private(local) && Private(ip))) return;
-            using var secure = new SslStream(incoming.GetStream());
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(6000);
+            // Peek once without consuming any bytes. A TLS handshake (0x16)
+            // always goes to the pinned EXE transport, even if it fails.
+            byte[] first = new byte[1];
+            if (await incoming.Client.ReceiveAsync(first.AsMemory(), SocketFlags.Peek, timeout.Token) != 1) return;
+            if (first[0] != 0x16)
+            {
+                if (first[0] < 'A' || first[0] > 'Z') return;
+                if (server == null || server.WebPort == 0 || !server.Running ||
+                    !server.WebAddresses.Contains(local.ToString()))
+                {
+                    await BrowserDisabled(incoming.GetStream(), timeout.Token);
+                    return;
+                }
+                using var web = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+                await web.ConnectAsync(Loop, server.WebPort, timeout.Token);
+                await Relay(incoming.GetStream(), web.GetStream(), ct);
+                return;
+            }
+            using var secure = new SslStream(incoming.GetStream());
             await secure.AuthenticateAsServerAsync(new SslServerAuthenticationOptions {
                 ServerCertificate = identity, ApplicationProtocols = new() { AppProtocol },
                 EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
@@ -398,7 +449,46 @@ internal sealed class WarehouseLan : IDisposable
         identity?.Dispose();
     }
 
-    internal static async Task SmokeTest()
+    static async Task BrowserSmokeTest(string? welcome)
+    {
+        const string origin = "http://127.0.0.1:3000";
+        using var browser = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+            { BaseAddress = new Uri(origin), Timeout = TimeSpan.FromSeconds(12) };
+        string html = await browser.GetStringAsync("/");
+        if (!html.Contains("id=\"login\"") || !(await browser.GetStringAsync("/app.js")).Contains("/api/login"))
+            throw new IOException("Missing web login");
+        using var spoof = new HttpRequestMessage(HttpMethod.Get, "/health");
+        spoof.Headers.Host = "warehouse.invalid:3000";
+        using var rejected = await browser.SendAsync(spoof);
+        if (rejected.StatusCode != HttpStatusCode.Forbidden) throw new IOException("Unexpected Host accepted");
+
+        async Task ExpectPost(string path, string json, string? source, HttpStatusCode status)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+            request.Headers.Add("X-LX02-Request", "1");
+            if (source != null) request.Headers.Add("Origin", source);
+            using var result = await browser.SendAsync(request);
+            if (result.StatusCode != status) throw new IOException($"Browser test {path} returned {result.StatusCode}");
+        }
+        await ExpectPost("/api/logout", "{}", "http://127.0.0.1:3001", HttpStatusCode.Forbidden);
+        await ExpectPost("/api/logout", "{}", null, HttpStatusCode.Forbidden);
+        // The smoke process owns a fresh disposable database. Never log the secret.
+        var temp = System.Text.RegularExpressions.Regex.Match(welcome ?? "", @"\b[0-9a-f]{24}\b");
+        if (!temp.Success) throw new IOException("Missing disposable login");
+        await ExpectPost("/api/login", System.Text.Json.JsonSerializer.Serialize(new { id = "admin", password = temp.Value }),
+            origin, HttpStatusCode.OK);
+        using var account = System.Text.Json.JsonDocument.Parse(await browser.GetStringAsync("/api/me"));
+        if (account.RootElement.GetProperty("id").GetString() != "admin") throw new IOException("Web session missing");
+        await ExpectPost("/api/logout", "{}", origin, HttpStatusCode.OK);
+        using var expired = await browser.GetAsync("/api/me");
+        if (expired.StatusCode != HttpStatusCode.Unauthorized) throw new IOException("Web session not revoked");
+    }
+
+    internal static WarehouseLan LoopbackTestHost(LocalServer server) => new(null, null, true, server);
+
+    internal static async Task SmokeTest(WarehouseLan host, string? welcome)
     {
         var subnet = new Subnet(IPAddress.Parse("192.168.5.2"), IPAddress.Parse("255.255.255.0"));
         if (!subnet.Contains(IPAddress.Parse("192.168.5.3")) || subnet.Contains(IPAddress.Parse("192.168.6.3")) ||
@@ -409,7 +499,8 @@ internal sealed class WarehouseLan : IDisposable
             if (!sample.Equals(DirectAddress(text))) throw new IOException("Direct address parsing failed");
         foreach (var text in new[] { "10.0.0.1:80", "8.8.8.8", "127.0.0.1", "10.1", "10.0.0.1/x", "user@10.0.0.1", "10.0.0.256" })
             if (DirectAddress(text) != null) throw new IOException("Accepted invalid IP");
-        using var host = new WarehouseLan(null, null, true);
+        if (host.BrowserAddress != "http://127.0.0.1:3000") throw new IOException("Missing browser URL");
+        await BrowserSmokeTest(welcome);
         var config = new Target(host.Pin, sample);
         if (Target.Read(config.Setting) != config || Target.Read("lan|" + host.Pin)?.Saved != host.Pin ||
             Target.Read("lan||10.12.34.56")?.Address?.Equals(sample) != true || Target.Read("lan|bad|10.12.34.56") != null ||

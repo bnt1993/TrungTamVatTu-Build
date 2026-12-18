@@ -1,11 +1,11 @@
-# Trung tâm Vật tư V3.7.8
+# Trung tâm Vật tư V3.7.9
 
 ## Trước khi nâng cấp
 
 1. Trên Máy chính đang chạy phiên bản cũ, ngừng nhập liệu, sao lưu, xác nhận bản sao đọc được và lưu riêng EXE cũ. Giữ bản sao trước nâng cấp để có thể quay lại. Không chép đè kho đang chạy.
 2. IT kiểm tra nguồn tải, đối chiếu SHA-256 với kết quả build tin cậy, kiểm tra chữ ký nếu có và quét tệp trên Windows. Mã băm trong cùng gói giúp phát hiện tệp khác bản build. Xác nhận nguồn phát hành độc lập trước khi chạy.
 3. Trên máy lưu kho, dùng NTFS. Kiểm tra quyền thư mục dữ liệu, SaoLuu, khóa Web Push, ảnh, bản sao mạng và %ProgramData%\BNT Works\TrungTamVatTu. Chỉ cấp quyền sửa cho nhóm vận hành được chỉ định, SYSTEM và Administrators. Bỏ quyền rộng cho Everyone, Users, Authenticated Users và Guests. Kiểm tra quyền kế thừa và các quyền riêng của tệp cũ. Cấp quyền trực tiếp cho nhóm vận hành trước khi đổi ACL để tránh mất quyền khi chuyển tài khoản Windows.
-4. Ứng dụng giới hạn quyền thư mục hồ sơ riêng, thư mục kho mới, cấu hình chung khi ghi và thư mục sao lưu mặc định khi sao lưu. Với tệp dữ liệu cũ có quyền rộng hoặc liên kết, ứng dụng có thể dừng để IT kiểm tra. Nếu gặp cảnh báo, giữ kho cũ và sửa quyền trước khi mở lại. IT quản lý quyền các đường dẫn ảnh và sao lưu tùy chỉnh.
+4. Với kho cũ, không cần đổi quyền nhóm trên `data.db`, `data.db-wal`, `data.db-shm` hoặc `data.db-journal` để qua bước kiểm tra khởi động. Ứng dụng không tự cấp quyền đọc ghi. Giữ các tệp này cùng nhau. Nếu Windows từ chối mở tệp, kiểm tra quyền của tài khoản chạy kho. Ứng dụng vẫn từ chối liên kết và bảo vệ kho mới, hồ sơ ứng dụng, khóa Web Push khi dùng HTTPS và thư mục sao lưu mặc định.
 5. Cập nhật đồng bộ Máy chính và các máy trạm. Nếu ứng dụng đề nghị tạo kho mới trong khi đã có dữ liệu, chọn **Không** và đối chiếu lại vị trí kho. Xem thêm RECOVERY-377.md. Sau nâng cấp, đăng nhập kiểm tra tồn, ảnh, phiếu, sao lưu và phân quyền trước khi cho nhập liệu trở lại.
 
 ## Kết nối
@@ -30,7 +30,7 @@ https://kho.example.com {
 
 3. Chọn **Máy chính**, nhập địa chỉ HTTPS gốc vào ô địa chỉ chia sẻ, chẳng hạn `https://kho.example.com`. Nhấn **Tiếp tục**. Nếu đang thay đổi kết nối, mở lại ứng dụng.
 
-4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 3.7.8 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
+4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 3.7.9 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
 
 ## Tài khoản
 

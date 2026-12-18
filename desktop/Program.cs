@@ -315,7 +315,7 @@ internal sealed partial class InventoryWindow : Form
         test = smoke;
         Result = test ? 1 : 0;
         config = Path.Combine(home, "connection.txt");
-        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.8";
+        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.9";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize = new Size(740, 540);
         Size = new Size(1280, 840);
@@ -367,7 +367,7 @@ internal sealed partial class InventoryWindow : Form
     {
         using var box = new Form
         {
-            Text = "Kết nối kho vật tư · V3.7.8", Font = new Font("Segoe UI", 10),
+            Text = "Kết nối kho vật tư · V3.7.9", Font = new Font("Segoe UI", 10),
             ClientSize = new Size(568, 534), AutoScroll = true, StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
         };
@@ -476,9 +476,6 @@ internal sealed partial class InventoryWindow : Form
                 string? selected = ResolveDataFolder();
                 if (selected == null) { Close(); return; }
                 home = selected;
-                if (!File.Exists(Path.Combine(home,"data.db"))) WarehouseSecurity.Protect(home);
-                foreach (var file in new[]{"data.db","data.db-wal","data.db-shm","push-private.key"})
-                    WarehouseSecurity.CheckPrivateFile(Path.Combine(home,file));
             }
             var url = new Uri(secureOrigin ?? (local ? (test ? LocalServer.TestAddress : LocalServer.Address) : target));
             if (url.Scheme != "http" && url.Scheme != "https") throw new IOException("Địa chỉ máy chủ không hợp lệ.");
@@ -488,7 +485,9 @@ internal sealed partial class InventoryWindow : Form
             await view.EnsureCoreWebView2Async(env);
             if (local)
             {
-                bool fresh = !File.Exists(Path.Combine(home, "data.db"));
+                bool fresh = !WarehouseStorage.CheckDatabaseFiles(home);
+                if (fresh) WarehouseSecurity.Protect(home);
+                if (secureOrigin != null) WarehouseSecurity.CheckPushKey(home);
                 string? welcome = await server.StartAsync(home, profileRoot, secureOrigin, test);
                 if (test && fresh != (welcome != null)) throw new IOException("Unexpected initial account state.");
                 if (welcome != null && !test)
@@ -506,7 +505,7 @@ internal sealed partial class InventoryWindow : Form
                     throw new IOException("Missing automatic backups");
             }
             var core = view.CoreWebView2;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.8';");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.9';");
             if (local) await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryPhotoPicker=true;window.inventoryDataPicker=true;");
             if (!local)
             {
@@ -515,7 +514,7 @@ internal sealed partial class InventoryWindow : Form
                 try
                 {
                     using var info = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync(new Uri(url, "/health")));
-                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.8")
+                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.9")
                         Text += " · Máy chủ khác phiên bản, hãy cập nhật";
                 }
                 catch (Exception) { Text += " · Chưa xác định được phiên bản máy chủ"; }
@@ -564,7 +563,8 @@ internal sealed partial class InventoryWindow : Form
                             WarehouseUrl("http://warehouse.example") || !WarehouseUrl("https://warehouse.example") ||
                             await core.ExecuteScriptAsync("!!document.querySelector('#u-scope') && !!document.querySelector('#issued-values')") != "true")
                             throw new IOException("Unexpected security settings");
-                        WarehouseSecurity.CheckPrivateFile(Path.Combine(home, "data.db"));
+                        if (!WarehouseStorage.CheckDatabaseFiles(home))
+                            throw new IOException("Missing database after startup.");
                         if (host)
                         {
                             Hide();

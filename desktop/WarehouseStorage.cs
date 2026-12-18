@@ -107,7 +107,7 @@ internal static class WarehouseStorage
         catch (FileNotFoundException) { return false; }
         catch (DirectoryNotFoundException) { return false; }
         if (attributes.HasFlag(FileAttributes.ReparsePoint) || attributes.HasFlag(FileAttributes.Directory) != directory)
-            throw new IOException($"Kiểm tra loại tệp hoặc liên kết tại {path} trước khi chuyển kho.");
+            throw new IOException($"Kiểm tra loại tệp hoặc liên kết tại {path}.");
         return true;
     }
 
@@ -136,6 +136,16 @@ internal static class WarehouseStorage
         if (new FileInfo(db).Length == 0)
             throw new IOException($"Tệp {db} trống. Kiểm tra dữ liệu trước khi mở.");
         return true;
+    }
+
+    // Existing shared databases can inherit permissions from the operator's
+    // folder. Leave those ACLs intact and let Windows enforce actual access.
+    public static bool CheckDatabaseFiles(string root)
+    {
+        bool existing = ExistingWarehouse(root);
+        foreach (string name in new[] { "data.db-wal", "data.db-shm", "data.db-journal" })
+            HasEntry(Path.Combine(root, name));
+        return existing;
     }
 
     // Called only after the embedded server exits. Never copy a live SQLite file.

@@ -1,4 +1,10 @@
-# Trung tâm Vật tư 3.7.8 · Windows x64
+# Trung tâm Vật tư 3.7.9 · Windows x64
+
+## Mở lại kho hiện có trong V3.7.9
+
+- Đóng bản cũ, chạy EXE mới và chọn đúng kết nối đang dùng. Giữ nguyên thư mục kho, tệp dữ liệu và các tệp đi kèm.
+- Ứng dụng không chặn mở kho vì quyền nhóm Windows trên các tệp SQLite. Quyền đọc ghi thực tế vẫn do Windows quyết định. Tài khoản Windows đã có quyền đọc trực tiếp tệp vẫn giữ quyền đó.
+- Ứng dụng vẫn kiểm tra tệp liên kết, bảo vệ kho mới và kiểm tra khóa riêng Web Push khi bật chia sẻ HTTPS.
 
 ## Thay đổi trong V3.7.8
 
@@ -69,8 +75,8 @@ Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 8.0.428
 
 ## Đóng gói trên CircleCI
 
-- Dự án dùng nhánh main, workflow desktop-378, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
+- Dự án dùng nhánh main, workflow desktop-379, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
 - Chạy kiểm thử khôi phục trên dữ liệu giả, kiểm thử API và Excel, xác minh phiên bản, thử khởi động và chuyển thư mục với hai hồ sơ thử nghiệm.
-- Khi thành công, mở Artifacts → V3.7.8-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
+- Khi thành công, mở Artifacts → V3.7.9-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
 - Để tạo lại cảnh 3D, chạy npm ci rồi npm run build trong login-scene và đối chiếu public/login-3d.js. Cập nhật SHA-256 của các tệp thay đổi trong .circleci/source.json trước khi đẩy lên main.
 - CI ký máy chủ trước khi nhúng vào Desktop và ký EXE trước khi thử khởi động nếu môi trường Windows có chứng chỉ ký mã kèm khóa riêng trong CurrentUser/My và BNT_SIGN_THUMBPRINT. Bật BNT_REQUIRE_SIGNATURE=1 để dừng phát hành khi thiếu chứng chỉ. Nếu không cấu hình, gói chưa ký. Không đưa khóa riêng vào mã nguồn. Ảnh Windows, WebView2 và một số công cụ hệ thống vẫn phụ thuộc môi trường CI.

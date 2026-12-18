@@ -38,11 +38,11 @@ internal static class WarehouseSecurity
         if (Broad(dir.GetAccessControl()).Any()) throw new IOException("IT cần kiểm tra quyền thư mục " + path);
     }
 
-    public static void CheckPrivateFile(string path)
+    public static void CheckPushKey(string home)
     {
-        var file = new FileInfo(path);
+        var file = new FileInfo(Path.Combine(home, "push-private.key"));
         if (file.Exists && (file.Attributes.HasFlag(FileAttributes.ReparsePoint) || Broad(file.GetAccessControl()).Any()))
-            throw new IOException("IT cần giới hạn quyền truy cập tệp " + file.Name + " cho nhóm vận hành kho.");
+            throw new IOException("Hãy kiểm tra quyền và đường dẫn khóa riêng Web Push trước khi chia sẻ qua HTTPS.");
     }
 
     // For legacy, code-less recovery, IT pins the reviewed binary and digest

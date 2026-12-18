@@ -6,7 +6,7 @@ if ($env:CIRCLECI -ne 'true') {
 }
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $root = (Get-Location).Path
-$temp = Join-Path $env:TEMP ("bnt378-" + [guid]::NewGuid().ToString('N'))
+$temp = Join-Path $env:TEMP ("bnt379-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -102,7 +102,7 @@ $exe = Join-Path $dist 'TrungTamVatTu.Desktop.exe'
 Set-ReleaseSignature $exe
 foreach ($file in @($env:RUST_SERVER_BIN,$exe)) {
     $meta = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
-    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.7\.8(\.|$)') {
+    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.7\.9(\.|$)') {
         throw "Invalid publisher or version in $file"
     }
 }
@@ -120,12 +120,28 @@ if (!(Test-Path "$edge\*\msedgewebview2.exe")) {
 foreach ($attempt in 1,2,3) {
     $env:INVENTORY_TEST_HOST = if ($attempt -eq 3) { '1' } else { '0' }
     $env:INVENTORY_TEST_HOME = Join-Path $temp ("test-data-" + $env:INVENTORY_TEST_HOST)
+    # Attempt 2 reopens only the disposable SQLite database made by attempt 1.
+    # A Users metadata rule triggered the old broad-ACL check even without data access.
+    if ($attempt -eq 2) {
+        $fixture = Join-Path $env:INVENTORY_TEST_HOME 'data.db'
+        $users = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
+        $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
+            $users, [System.Security.AccessControl.FileSystemRights]::ReadAttributes,
+            [System.Security.AccessControl.AccessControlType]::Allow)
+        $acl = Get-Acl -LiteralPath $fixture
+        $acl.AddAccessRule($rule)
+        Set-Acl -LiteralPath $fixture -AclObject $acl
+        $expectedAcl = (Get-Acl -LiteralPath $fixture).Sddl
+    }
     Write-Host "Desktop test $attempt host=$env:INVENTORY_TEST_HOST"
     $proc = Start-Process -WindowStyle Hidden -FilePath $exe -ArgumentList '--smoke-test' -PassThru
     if (!$proc.WaitForExit(180000)) { $proc.Kill(); throw 'Desktop startup timed out' }
     if ($proc.ExitCode -ne 0) {
         Get-Content "$env:INVENTORY_TEST_HOME\startup-error.txt" -ErrorAction SilentlyContinue
         throw "Desktop test failed on attempt $attempt"
+    }
+    if ($attempt -eq 2 -and (Get-Acl -LiteralPath $fixture).Sddl -ne $expectedAcl) {
+        throw 'Opening an existing warehouse changed its database permissions.'
     }
     if (!(Test-Path "$env:INVENTORY_TEST_HOME\data.db")) { throw 'Missing test database' }
 }
@@ -137,4 +153,4 @@ Copy-Item -LiteralPath RECOVERY-377.md -Destination $release
 Copy-Item -LiteralPath docs/HUONG-DAN-377.md -Destination $release
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 "$hash  TrungTamVatTu.Desktop.exe" | Set-Content -Path "$release\SHA256.txt" -Encoding ASCII
-Write-Host "BNT Works Desktop v3.7.8 x64 SHA256 $hash"
+Write-Host "BNT Works Desktop v3.7.9 x64 SHA256 $hash"

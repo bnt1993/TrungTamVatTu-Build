@@ -1,6 +1,12 @@
-# Trung tâm Vật tư 3.7.7 · Windows x64
+# Trung tâm Vật tư 3.7.8 · Windows x64
 
-**Trước khi chọn Máy chính**, đọc [Hướng dẫn nâng cấp và vận hành V3.7.7](docs/HUONG-DAN-377.md). Máy trạm cần địa chỉ HTTPS đã xác minh. Máy chủ chỉ lắng nghe trên loopback. Chạy riêng trên máy này vẫn dùng được khi không có proxy.
+## Thay đổi trong V3.7.8
+
+- **Máy chính** có thể chạy nền và sao lưu khi để trống địa chỉ chia sẻ. Không cần đặt biến môi trường. Nếu đang chia sẻ kho qua proxy HTTPS, nhập địa chỉ gốc một lần trong **Đổi kết nối → Máy chính** và mở lại ứng dụng. Cấu hình cũ chỉ ghi `host` sẽ khởi động ở chế độ chỉ trên máy này đến khi nhập địa chỉ.
+- **Lịch sử tìm kiếm** tự xóa sau 30 ngày kể từ lần tìm gần nhất, kể cả mục đã ghim. Lần đầu mở phiên bản này, các mục đã hết hạn cũng được dọn. Việc này chỉ áp dụng cho lịch sử tìm kiếm.
+- **Thủ kho toàn kho** được tải mẫu và cập nhật giá. Quyền xem và xuất giá vẫn do quản trị cấp riêng.
+
+Xem [Hướng dẫn nâng cấp và vận hành](docs/HUONG-DAN-377.md) để kiểm tra cấu hình máy chính và máy trạm.
 
 Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-377.md) trước khi nâng cấp máy chính. Tài liệu cũng có trong mục Artifacts của bản đóng gói.
 
@@ -36,7 +42,7 @@ Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-377.md) trư�
 
 ## Đơn giá
 
-- Quản trị toàn kho mở **Nhập dữ liệu → Nhập dữ liệu giá → Tải mẫu giá**. Nhập **Mã SAP** dạng văn bản để giữ số 0 đầu, **Giá** dạng số không âm cùng một loại tiền. File chỉ gồm hai cột.
+- Quản trị hoặc Thủ kho có phạm vi toàn kho mở **Nhập dữ liệu → Nhập dữ liệu giá → Tải mẫu giá**. Nhập **Mã SAP** dạng văn bản để giữ số 0 đầu, **Giá** dạng số không âm cùng một loại tiền. File chỉ gồm hai cột.
 - **Nhập giá** cập nhật theo mã SAP. Mọi vị trí và đơn vị tính của cùng mã SAP dùng chung một giá, không quy đổi đơn vị. Các mã khác giữ nguyên giá cũ. Nếu có giá âm, thiếu giá hoặc giá xung đột, ứng dụng từ chối cả lần nhập. Chỉ quản trị toàn kho có thể tải lại phiên nhập giá.
 - Quản trị được xem giá. Để cấp quyền cho Thủ kho hoặc User, mở **Tài khoản & phân quyền**, sửa tài khoản, tích **Xem giá và xuất giá trị vật tư** rồi lưu. Khi quyền thay đổi, người dùng cần đăng nhập lại. Phạm vi kho được giữ nguyên.
 - Người có quyền thấy **Giá/ĐVT** cuối bảng. Tệp Excel xuất theo bộ lọc có thêm **Giá/ĐVT** và **Tổng giá trị** bằng đơn giá nhân với số lượng từng dòng. Nếu chưa có giá, bảng hiện dấu gạch ngang và tệp xuất để trống cả hai ô. Giá bằng 0 vẫn được tính.
@@ -63,8 +69,8 @@ Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 8.0.428
 
 ## Đóng gói trên CircleCI
 
-- Dự án dùng nhánh main, workflow desktop-377, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
+- Dự án dùng nhánh main, workflow desktop-378, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
 - Chạy kiểm thử khôi phục trên dữ liệu giả, kiểm thử API và Excel, xác minh phiên bản, thử khởi động và chuyển thư mục với hai hồ sơ thử nghiệm.
-- Khi thành công, mở Artifacts → V3.7.7-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
+- Khi thành công, mở Artifacts → V3.7.8-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
 - Để tạo lại cảnh 3D, chạy npm ci rồi npm run build trong login-scene và đối chiếu public/login-3d.js. Cập nhật SHA-256 của các tệp thay đổi trong .circleci/source.json trước khi đẩy lên main.
 - CI ký máy chủ trước khi nhúng vào Desktop và ký EXE trước khi thử khởi động nếu môi trường Windows có chứng chỉ ký mã kèm khóa riêng trong CurrentUser/My và BNT_SIGN_THUMBPRINT. Bật BNT_REQUIRE_SIGNATURE=1 để dừng phát hành khi thiếu chứng chỉ. Nếu không cấu hình, gói chưa ký. Không đưa khóa riêng vào mã nguồn. Ảnh Windows, WebView2 và một số công cụ hệ thống vẫn phụ thuộc môi trường CI.

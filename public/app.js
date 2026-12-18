@@ -162,12 +162,15 @@ function switchTab(t){
   for(const id of ['st','usage','set','database','us','audit','requests','inbox','searches'])$(id).hidden=id!==t;
   ops.tabChanged();
   if(t==='inbox')notice.hidden=true;
-  if(t==='searches')showSearchHistory();
+  if(t==='searches'){
+    lastRecordedSearch='';
+    showSearchHistory();
+  }
   if(t==='requests'||t==='inbox') refreshRequests(t);
   if(t==='st')load();
   if(t==='usage'&&usageParams)loadUsage();
   if(t==='set'){
-    for(const card of $('set').querySelectorAll('[data-source-card]'))card.hidden=!!me.scope||(card.id==='price-source'&&me.role!=='admin');
+    for(const card of $('set').querySelectorAll('[data-source-card]'))card.hidden=!!me.scope||!['admin','keeper'].includes(me.role);
     refreshImport();
   }
   if(t==='database')loadDatabase();
@@ -649,7 +652,9 @@ function bindImport(prefix,fileId,url,source){
       const result=await upload(url,fields);
       if(user!==me)return;
       input.value='';input.onchange();showProgress(100,'Hoàn tất');
-      message(msgId,'Đã lưu phiên #'+num(result.batch)+' · '+num(result.added)+' mới · '+num(result.updated)+' cập nhật · '+num(result.unchanged)+' không đổi'+(result.zeroed!=null?' · '+num(result.zeroed)+' về 0':'')+(result.errorCount?' · Bỏ qua '+num(result.errorCount)+' dòng lỗi':''),true);
+      if(source==='prices'&&result.added==null){
+        message(msgId,'Đã lưu phiên #'+num(result.batch)+' · '+num(result.rows)+' dòng giá',true);
+      }else message(msgId,'Đã lưu phiên #'+num(result.batch)+' · '+num(result.added)+' mới · '+num(result.updated)+' cập nhật · '+num(result.unchanged)+' không đổi'+(result.zeroed!=null?' · '+num(result.zeroed)+' về 0':'')+(result.errorCount?' · Bỏ qua '+num(result.errorCount)+' dòng lỗi':''),true);
       $(errorsId).innerHTML=(result.warnings||[]).map(w=>'<p class="muted">'+esc(w)+'</p>').join('')
         +(result.errors?.length?'<details><summary>Xem các dòng lỗi được ghi nhận (tối đa 30)</summary>'+errorRows({details:result})+'</details>':'');
       if(source==='stock')page=1;
@@ -1606,6 +1611,9 @@ function recordSearch(query){
   });
 }
 let historyRows=[],historyPage=1,historyVersion=0;
+setInterval(()=>{
+  if(me&&tabId==='searches'&&!document.hidden)showSearchHistory();
+},15*60*1000);
 const historyInputs=['hist-text','hist-from','hist-to','hist-sort'];
 function resetHistory(){
   historyRows=[];historyVersion++;historyPage=1;

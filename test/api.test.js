@@ -588,6 +588,28 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await save({action:'delete',id:item.id}),200);
     assert.deepEqual(status(await viewer.request(history),200),[]);
   });
+  await t.test('V3.7.8 · Hết hạn sau 30 ngày kể cả mục ghim, tìm lại được tính từ lần mới',async()=>{
+    const route='/api/search-history';
+    const seed=db.prepare('INSERT INTO stock_searches(owner,filters,searched,pinned,uses) VALUES(?,?,?,?,?)');
+    const ago=days=>new Date(Date.now()-days*86400000).toISOString();
+    const add=(owner,sap,days,pin)=>seed.run(owner,JSON.stringify({sap,exact:false}),ago(days),pin,3);
+    add('viewer','HIST-EXPIRED',31,0);
+    add('viewer','HIST-PIN',31,1);
+    add('keeper','HIST-OLD',31,1);
+    add('viewer','HIST-FRESH',29,1);
+    try{
+      const read=async()=>status(await viewer.request(route),200);
+      const before=await read();
+      assert.deepEqual(before.map(r=>JSON.parse(r.filters).sap),['HIST-FRESH']);
+      status(await post(viewer,route,{sap:'HIST-FRESH'}),200);
+      const [recent]=await read();
+      assert.equal(recent.uses,4);assert.equal(recent.pinned,1);
+      assert.ok(recent.searched>ago(1));
+      assert.equal(db.prepare("SELECT COUNT(*) n FROM stock_searches WHERE filters LIKE '%HIST-%'").get().n,1);
+      status(await post(viewer,route,{sap:'HIST-EXPIRED'}),200);
+      assert.equal((await read()).find(r=>JSON.parse(r.filters).sap==='HIST-EXPIRED').uses,1);
+    }finally{db.prepare("DELETE FROM stock_searches WHERE filters LIKE '%HIST-%'").run();}
+  });
   await t.test('Total.xlsx ghép theo mã SAP, giữ số 0 và bỏ qua mã xung đột',async()=>{
     const headers=['Mã SAP','Type order(Z1 orPD)','Min lot size','Reorder point','Part No'];
     const totalRows=[
@@ -656,16 +678,24 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const sheet=(bytes,name)=>XLSX.read(bytes,{type:'buffer'}).Sheets[name];
     const model=sheet(status(await admin.request(template),200),'Gia vat tu');
     assert.deepEqual([model.A1.v,model.B1.v],headers);assert.equal(model.C1,undefined);
-    for(const user of [keeper,viewer]){
+    status(await keeper.request(template),200);
+    for(const user of [scoped,viewer]){
       status(await user.request(template),403);
       status(await upload(user,route,file,opts),403);
+      status(await upload(user,route+'/preview',file),403);
     }
     const saved=status(await upload(admin,route,file,opts),200);
     assert.equal(saved.added,2);
     const batch='/api/database/batch/'+saved.batch+'.xlsx';
     status(await keeper.request(batch),404);
     assert.equal(sheet(status(await admin.request(batch),200),'Du lieu phien').B2.v,100);
-    assert.equal(status(await keeper.request('/api/usage/sources'),200).prices,undefined);
+    const source=status(await keeper.request('/api/usage/sources'),200).prices;
+    assert.equal(source.total,2);
+    assert.equal(source.last.unchanged,undefined);
+    const preview=status(await upload(keeper,route+'/preview',file),200);
+    assert.equal(preview.rows,2);
+    assert.equal(preview.sample,undefined);assert.equal(preview.unchanged,undefined);
+    status(await upload(keeper,route,mk([['200',-1]],headers),opts),400);
     for(const bad of [
       [['000123',25],['200',-1]],
       [['000123',20],['000123',21]],
@@ -690,8 +720,11 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     try{
       assert.deepEqual(await lookup(viewer,'000123'),[]);
       assert.equal((await lookup(viewer,'200'))[0].unit_price,0);
-      const updated=status(await upload(admin,route,mk([['200',12.25]],['SAP','Unit Price']),opts),200);
-      assert.equal(updated.updated,1);
+      const updated=status(await upload(keeper,route,mk([['200',12.25]],['SAP','Unit Price']),opts),200);
+      assert.equal(updated.rows,1);assert.equal(updated.updated,undefined);
+      status(await keeper.request('/api/database/batch/'+updated.batch+'.xlsx'),404);
+      assert.ok(!('unit_price' in (await lookup(keeper,'200'))[0]));
+      assert.equal((await lookup(admin,'200'))[0].unit_price,12.25);
       assert.equal((await lookup(viewer,'200'))[0].unit_price,12.25);
       assert.match(status(await viewer.request('/api/stock.csv?sap=200'),200).toString(),/Tổng giá trị/);
       status(await upload(viewer,route,file,opts),403);

@@ -6,7 +6,6 @@ namespace InventoryDesktop;
 
 internal static class WarehouseHost
 {
-    public const string Address = "http://127.0.0.1:3000/";
     const string StartupName = "BNTWorksInventory";
     const string StartupKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -132,7 +131,7 @@ internal sealed partial class InventoryWindow
         var menu = new ContextMenuStrip();
         menu.Items.Add("Mở Trung tâm Vật tư", null, (_, _) => RestoreWindow());
         menu.Items.Add("Địa chỉ máy chủ", null, (_, _) => MessageBox.Show(
-            secureOrigin, "Địa chỉ cho máy trạm"));
+            secureOrigin ?? "Kho chỉ chạy trên máy này. Để chia sẻ, mở Đổi kết nối và nhập địa chỉ HTTPS của kho.", "Địa chỉ cho máy trạm"));
         menu.Items.Add("Sao lưu ngay", null, async (_, _) => await RunBackup(true));
         menu.Items.Add("Lịch và bản sao…", null, (_, _) => { RestoreWindow(); ManageBackups(); });
         menu.Items.Add("Chọn thư mục sao lưu…", null, async (_, _) =>

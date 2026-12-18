@@ -1,6 +1,6 @@
 {
   "name": "kho-lx02",
-  "version": "3.7.7",
+  "version": "3.7.8",
   "private": true,
   "description": "Web app xem tồn kho từ file SAP LX02, phân quyền theo ID tài khoản",
   "scripts": {

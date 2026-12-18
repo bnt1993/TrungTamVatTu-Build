@@ -259,7 +259,7 @@ internal sealed partial class InventoryWindow
         string second = Directory.CreateDirectory(Path.Combine(target, "Profile2")).FullName;
         using (var restart = new LocalServer())
         {
-            if (await restart.StartAsync(WarehouseStorage.Read(pointer)!, second, false, null) != null ||
+            if (await restart.StartAsync(WarehouseStorage.Read(pointer)!, second, null) != null ||
                 File.Exists(Path.Combine(second, "data.db"))) throw new IOException("Unexpected second database");
             await restart.StopForMoveAsync();
         }

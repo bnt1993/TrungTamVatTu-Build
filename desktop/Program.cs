@@ -51,7 +51,7 @@ internal sealed class LocalServer : IDisposable
     public const string TestAddress = "http://127.0.0.1:38199/";
     private Process? process;
 
-    public async Task<string?> StartAsync(string home, string profileRoot, bool host, string? secureOrigin, bool smoke = false)
+    public async Task<string?> StartAsync(string home, string profileRoot, string? secureOrigin, bool smoke = false)
     {
         using var source = Assembly.GetExecutingAssembly().GetManifestResourceStream("Inventory.Server.exe")
             ?? throw new IOException("Không tìm thấy máy chủ trong gói Desktop.");
@@ -77,14 +77,14 @@ internal sealed class LocalServer : IDisposable
             }
             finally { File.Delete(staging); }
         }
-        var start = new ProcessStartInfo(file, host ? "--desktop-host" : smoke ? "--desktop-test" : "--desktop")
+        var start = new ProcessStartInfo(file, secureOrigin != null ? "--desktop-host" : smoke ? "--desktop-test" : "--desktop")
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = profileRoot,
             RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8, RedirectStandardInput = true
         };
         foreach (string key in new[] { "HOST", "PORT", "TRUST_PROXY", "COOKIE_SECURE", "WEB_PUSH_KEY_FILE" })
             start.Environment.Remove(key);
-        if (host && secureOrigin != null)
+        if (secureOrigin != null)
         {
             string keyFile = Path.Combine(home, "push-private.key");
             if (!File.Exists(keyFile))
@@ -101,7 +101,6 @@ internal sealed class LocalServer : IDisposable
             start.Environment["TRUST_PROXY"] = "1";
             start.Environment["WEB_PUSH_KEY_FILE"] = keyFile;
         }
-        else if (host) start.Environment.Remove("APP_ORIGIN");
         else start.Environment["APP_ORIGIN"] = (smoke ? TestAddress : Address).TrimEnd('/');
         start.Environment["DB_FILE"] = Path.Combine(home, "data.db");
         process = Process.Start(start) ?? throw new IOException("Không chạy được máy chủ cục bộ.");
@@ -112,7 +111,7 @@ internal sealed class LocalServer : IDisposable
             if (line.Contains("ID: admin")) welcome = line;
             if (line == "DESKTOP_READY") return welcome;
         }
-        throw new IOException("Không thể mở kho cục bộ. Kiểm tra cổng " + (host ? "3000" : "31734") + " và quyền ghi tại " + home);
+        throw new IOException("Không thể mở kho cục bộ. Kiểm tra cổng " + (secureOrigin != null ? "3000" : smoke ? "38199" : "31734") + " và quyền ghi tại " + home);
     }
 
     public async Task StopForMoveAsync()
@@ -316,7 +315,7 @@ internal sealed partial class InventoryWindow : Form
         test = smoke;
         Result = test ? 1 : 0;
         config = Path.Combine(home, "connection.txt");
-        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.7";
+        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.7.8";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize = new Size(740, 540);
         Size = new Size(1280, 840);
@@ -352,16 +351,28 @@ internal sealed partial class InventoryWindow : Form
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
         uri.UserInfo == "" && uri.AbsolutePath == "/" && uri.Query == "" && uri.Fragment == "" && uri.Host != "";
 
+    // "host" keeps the tray and backups local. Only an explicit HTTPS
+    // address selects the proxy listener, never a LAN HTTP listener.
+    const string SharedHostPrefix = "host|";
+    static bool IsHost(string value) => value == "host" || value.StartsWith(SharedHostPrefix, StringComparison.Ordinal);
+    static string? SharedOrigin(string value)
+    {
+        if (!value.StartsWith(SharedHostPrefix, StringComparison.Ordinal)) return null;
+        string address = value[SharedHostPrefix.Length..];
+        if (!WarehouseUrl(address)) throw new IOException("Địa chỉ chia sẻ kho không hợp lệ. Hãy kiểm tra lại kết nối.");
+        return new Uri(address).GetLeftPart(UriPartial.Authority);
+    }
+
     bool ChooseConnection()
     {
         using var box = new Form
         {
-            Text = "Kết nối kho vật tư · V3.7.7", Font = new Font("Segoe UI", 10),
+            Text = "Kết nối kho vật tư · V3.7.8", Font = new Font("Segoe UI", 10),
             ClientSize = new Size(568, 534), AutoScroll = true, StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
         };
         string old = File.Exists(config) ? File.ReadAllText(config).Trim() : "";
-        bool wasRemote = old != "local" && old != "host";
+        bool wasRemote = old != "local" && !IsHost(old);
         RadioButton Mode(string label, int y, bool selected) => new RadioButton {
             Text = label, Left = 20, Top = y, Width = 520, Checked = selected, Height = 28
         };
@@ -369,20 +380,25 @@ internal sealed partial class InventoryWindow : Form
         var remote = Mode("Máy trạm · Kết nối kho hiện có", 12, wasRemote);
         var address = new TextBox { Left = 42, Top = 48, Width = 498, Text = wasRemote ? old : "", PlaceholderText = "https://kho.example.com" };
         var hint = Help("Nhập địa chỉ HTTPS do IT cấp. Địa chỉ HTTP và tìm máy tự động qua LAN đã ngừng hỗ trợ.", 85, 54);
-        var host = Mode("Máy chính · Chia sẻ kho của máy này trong LAN", 142, old == "host");
-        var hostHelp = Help("Cần proxy HTTPS tới 127.0.0.1:3000 và biến BNT_HTTPS_ORIGIN do IT cấu hình trên máy chính.", 176, 64);
+        var host = Mode("Máy chính · Chạy nền, sao lưu và tùy chọn chia sẻ kho", 136, IsHost(old));
+        var shareAddress = new TextBox {
+            Left = 42, Top = 167, Width = 498,
+            Text = old.StartsWith(SharedHostPrefix, StringComparison.Ordinal) ? old[SharedHostPrefix.Length..] : "",
+            PlaceholderText = "Địa chỉ HTTPS chia sẻ kho (tùy chọn)"
+        };
+        var hostHelp = Help("Để trống để dùng trên máy này. Chỉ nhập khi đã có proxy HTTPS.", 201, 36);
         var auto = new CheckBox { Left = 42, Top = 239, Width = 500, Height = 30, Text = "Chạy nền khi đăng nhập Windows", Checked = !File.Exists(Path.Combine(profileRoot,"manual-start")) };
         var path = new TextBox { Left = 42, Top = 309, Width = 395, Text = CustomBackupFolder, PlaceholderText = "Mặc định lưu trong thư mục kho / SaoLuu" };
         var choose = new Button { Left = 444, Top = 305, Width = 96, Height = 33, Text = "Chọn…" };
         var local = Mode("Chạy riêng trên máy này", 358, old == "local");
         var info = Help("Mở cùng kho trên ổ đĩa máy này, không chia sẻ mạng. Chọn Máy trạm nếu máy chủ đã chạy ở phiên Windows khác.", 395, 65);
         var ok = new Button { Text = "Tiếp tục", Left = 399, Top = 471, Width = 142, Height = 40 };
-        box.Controls.AddRange(new Control[] { remote,address,hint,host,hostHelp,auto,Help("Thư mục sao lưu mỗi 24 giờ · có thể nhập đường dẫn mạng",275,30),path,choose,local,info,ok });
+        box.Controls.AddRange(new Control[] { remote,address,hint,host,shareAddress,hostHelp,auto,Help("Thư mục sao lưu mỗi 24 giờ · có thể nhập đường dẫn mạng",275,30),path,choose,local,info,ok });
         box.AcceptButton = ok;
         void Toggle()
         {
             address.Enabled = remote.Checked;
-            auto.Enabled = path.Enabled = choose.Enabled = host.Checked;
+            shareAddress.Enabled = auto.Enabled = path.Enabled = choose.Enabled = host.Checked;
         }
         Toggle();
         remote.CheckedChanged += (_, _) => Toggle();
@@ -410,14 +426,19 @@ internal sealed partial class InventoryWindow : Form
             {
                 if (host.Checked)
                 {
-                    if (!WarehouseUrl(Environment.GetEnvironmentVariable("BNT_HTTPS_ORIGIN")?.Trim()))
+                    string shared = shareAddress.Text.Trim();
+                    if (shared.Length > 0)
                     {
-                        MessageBox.Show(box, "IT cần cấu hình BNT_HTTPS_ORIGIN và proxy HTTPS trước khi chia sẻ kho.");
-                        return;
+                        if (!WarehouseUrl(shared))
+                        {
+                            MessageBox.Show(box, "Nhập địa chỉ gốc HTTPS của kho hoặc để trống để chạy trên máy này.");
+                            return;
+                        }
+                        choice = SharedHostPrefix + new Uri(shared).GetLeftPart(UriPartial.Authority);
                     }
                     string folder = path.Text.Trim();
                     if (folder.Length > 0 && !Path.IsPathFullyQualified(folder)) { MessageBox.Show(box,"Nhập đường dẫn thư mục sao lưu đầy đủ."); return; }
-                    if (MessageBox.Show(box, "Máy này sẽ phục vụ dữ liệu qua LAN. Chỉ người được phép mới được đọc thư mục sao lưu. Tiếp tục?", "Máy chính",
+                    if (shared.Length > 0 && MessageBox.Show(box, "Máy này sẽ phục vụ dữ liệu qua LAN. Chỉ người được phép mới được đọc thư mục sao lưu. Tiếp tục?", "Máy chính",
                         MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                     if (folder.Length > 0) Directory.CreateDirectory(folder);
                     if (folder != CustomBackupFolder) File.Delete(Path.Combine(home, "last-backup.txt"));
@@ -425,7 +446,7 @@ internal sealed partial class InventoryWindow : Form
                     string manual = Path.Combine(profileRoot,"manual-start");
                     if (auto.Checked) File.Delete(manual); else File.WriteAllText(manual,"1");
                 }
-                if (host.Checked || old=="host") WarehouseHost.SetStartup(host.Checked && auto.Checked);
+                if (host.Checked || IsHost(old)) WarehouseHost.SetStartup(host.Checked && auto.Checked);
                 File.WriteAllText(config, choice);
                 box.DialogResult = DialogResult.OK;
             }
@@ -439,16 +460,15 @@ internal sealed partial class InventoryWindow : Form
         try
         {
             bool background = !test && Environment.GetCommandLineArgs().Contains("--background");
-            if (background && (!File.Exists(config) || File.ReadAllText(config).Trim()!="host")) { Close(); return; }
+            if (background && (!File.Exists(config) || !IsHost(File.ReadAllText(config).Trim()))) { Close(); return; }
             if (background) Hide();
             if (!test && !File.Exists(config) && !ChooseConnection()) { Close(); return; }
             string target = test ? (Environment.GetEnvironmentVariable("INVENTORY_TEST_HOST")=="1" ? "host" : "local") : File.ReadAllText(config).Trim();
-            bool host=target=="host";
+            bool host=IsHost(target);
             bool local = target == "local" || host;
             if (!local && !WarehouseUrl(target))
                 throw new IOException("Địa chỉ cũ không an toàn. Nhập địa chỉ HTTPS do IT cấp.");
-            if (host && !test && !WarehouseUrl(Environment.GetEnvironmentVariable("BNT_HTTPS_ORIGIN")?.Trim()))
-                throw new IOException("Cần BNT_HTTPS_ORIGIN và proxy HTTPS. Dữ liệu cũ vẫn được giữ.");
+            secureOrigin = SharedOrigin(target);
             if (local && !test)
             {
                 try { ClaimServer(); }
@@ -460,24 +480,16 @@ internal sealed partial class InventoryWindow : Form
                 foreach (var file in new[]{"data.db","data.db-wal","data.db-shm","push-private.key"})
                     WarehouseSecurity.CheckPrivateFile(Path.Combine(home,file));
             }
-            var configured = host && !test ? Environment.GetEnvironmentVariable("BNT_HTTPS_ORIGIN")?.Trim() : null;
-            if (!string.IsNullOrEmpty(configured))
-            {
-                if (!Uri.TryCreate(configured, UriKind.Absolute, out var origin) || origin.Scheme != "https"
-                    || origin.AbsolutePath != "/" || origin.UserInfo != "" || origin.Query != "" || origin.Fragment != "")
-                    throw new IOException("BNT_HTTPS_ORIGIN cần địa chỉ HTTPS gốc của kho.");
-                secureOrigin = origin.GetLeftPart(UriPartial.Authority);
-            }
-            var url = new Uri(secureOrigin ?? (host ? WarehouseHost.Address : local ? (test ? LocalServer.TestAddress : LocalServer.Address) : target));
+            var url = new Uri(secureOrigin ?? (local ? (test ? LocalServer.TestAddress : LocalServer.Address) : target));
             if (url.Scheme != "http" && url.Scheme != "https") throw new IOException("Địa chỉ máy chủ không hợp lệ.");
-            status.Text = host ? "Máy chính · "+(secureOrigin ?? Environment.MachineName+":3000") : local ? "Kho cục bộ" : "Máy chủ · " + url.Authority;
+            status.Text = host ? "Máy chính · "+(secureOrigin ?? "Chỉ trên máy này") : local ? "Kho cục bộ" : "Máy chủ · " + url.Authority;
             string profile = Path.Combine(profileRoot, "WebView2", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url.AbsoluteUri)))[..16]);
             var env = await CoreWebView2Environment.CreateAsync(null, profile);
             await view.EnsureCoreWebView2Async(env);
             if (local)
             {
                 bool fresh = !File.Exists(Path.Combine(home, "data.db"));
-                string? welcome = await server.StartAsync(home, profileRoot, host, secureOrigin, test);
+                string? welcome = await server.StartAsync(home, profileRoot, secureOrigin, test);
                 if (test && fresh != (welcome != null)) throw new IOException("Unexpected initial account state.");
                 if (welcome != null && !test)
                 {
@@ -494,7 +506,7 @@ internal sealed partial class InventoryWindow : Form
                     throw new IOException("Missing automatic backups");
             }
             var core = view.CoreWebView2;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.7';");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.7.8';");
             if (local) await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryPhotoPicker=true;window.inventoryDataPicker=true;");
             if (!local)
             {
@@ -503,7 +515,7 @@ internal sealed partial class InventoryWindow : Form
                 try
                 {
                     using var info = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync(new Uri(url, "/health")));
-                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.7")
+                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.7.8")
                         Text += " · Máy chủ khác phiên bản, hãy cập nhật";
                 }
                 catch (Exception) { Text += " · Chưa xác định được phiên bản máy chủ"; }
@@ -547,6 +559,8 @@ internal sealed partial class InventoryWindow : Form
                         if (await core.ExecuteScriptAsync("window.inventoryDataPicker && !!document.querySelector('#choose-data-folder') && window.inventoryPhotoPicker === true && !!document.querySelector('#choose-photo-folder')") != "true")
                             throw new IOException("Missing photo folder picker");
                         if (core.Settings.IsGeneralAutofillEnabled || core.Settings.IsPasswordAutosaveEnabled || core.Settings.AreDevToolsEnabled ||
+                            !IsHost("host") || SharedOrigin("host") != null || IsHost("local") ||
+                            !IsHost("host|https://warehouse.example") || SharedOrigin("host|https://warehouse.example/") != "https://warehouse.example" ||
                             WarehouseUrl("http://warehouse.example") || !WarehouseUrl("https://warehouse.example") ||
                             await core.ExecuteScriptAsync("!!document.querySelector('#u-scope') && !!document.querySelector('#issued-values')") != "true")
                             throw new IOException("Unexpected security settings");

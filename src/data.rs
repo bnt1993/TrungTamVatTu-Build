@@ -21,6 +21,16 @@ pub fn connect(path:&Path)->Result<Connection>{let db=Connection::open(path)?;db
         Ok(lists[key].iter().any(|term| value.contains(term.as_str())))
     })?;
     Ok(db)}
+// searched uses the same UTC, millisecond RFC 3339 format as now().
+// Pinning affects order and manual clearing, never the retention deadline.
+pub fn search_cutoff()->String{
+    (chrono::Utc::now()-chrono::Duration::days(30))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis,true)
+}
+pub fn purge_searches(db:&Connection)->Result<usize>{
+    Ok(db.execute("DELETE FROM stock_searches WHERE searched<=?",[search_cutoff()])?)
+}
+
 pub fn init(path:&Path)->Result<()>{
     let mut db=connect(path)?;db.pragma_update(None,"journal_mode","WAL")?;db.execute_batch(include_str!("schema.sql"))?;
     for(t,c,d)in [("stock_searches","pinned","INTEGER NOT NULL DEFAULT 0"),
@@ -55,6 +65,8 @@ pub fn init(path:&Path)->Result<()>{
         tx.execute_batch("ALTER TABLE request_events ADD COLUMN reason TEXT NOT NULL DEFAULT ''")?;
     }
     tx.execute_batch("CREATE INDEX IF NOT EXISTS ix_recent_search ON stock_searches(owner,pinned DESC,searched DESC,id DESC)")?;
+    tx.execute_batch("CREATE INDEX IF NOT EXISTS ix_search_expiry ON stock_searches(searched)")?;
+    purge_searches(&tx)?;
     // Backfill existing rows in bounded batches without changing their revision.
     let mut cursor=0;
     loop {
@@ -181,8 +193,7 @@ fn parse_import_files(files:&[(String,axum::body::Bytes)],kind:&str,scope:&str,s
     Ok(parsed)
 }
 pub fn import(db:&mut Connection,u:&Value,token:&str,k:&str,files:&[(String,axum::body::Bytes)],fields:&Q,preview:bool)->Result<Value>{
-    if k=="prices" && u["role"]!="admin"{return Err(Error::new(403,"Chỉ quản trị toàn kho được nhập giá."))}
-    let scope=text(u,"scope");let uid=text(u,"id");let stock=k=="stock";if !stock{usage_kind(k)?;if !scope.is_empty(){return Err(Error::new(403,"Chỉ tài khoản toàn kho được cập nhật nguồn lịch sử và mã máy."))}}
+    let scope=text(u,"scope");let uid=text(u,"id");let stock=k=="stock";if !stock{usage_kind(k)?;if !scope.is_empty(){return Err(Error::new(403,"Chỉ tài khoản toàn kho được cập nhật dữ liệu bổ sung."))}}
     let fingerprints=files.iter().map(|(_,bytes)|sha(bytes)).collect::<Vec<_>>();
     let digest=if fingerprints.len()==1{fingerprints[0].clone()}else{sha(fingerprints.join(":").as_bytes())};
     let scope_token=stock_token(u);
@@ -202,8 +213,13 @@ pub fn import(db:&mut Connection,u:&Value,token:&str,k:&str,files:&[(String,axum
     if direct && stock && n(&stats,"zeroed")>0 {
         return Err(Error::new(409,"Có dòng tồn sẽ về 0. Cần xem trước và xác nhận phiên nhập."));
     }
-    let mut res=if preview{parsed.preview()}else{json!({"rows":parsed.data.len()})};
-    for(a,b)in stats.as_object().unwrap(){res[a]=b.clone();}
+    // Write-only price access must not disclose existing values via
+    // a preview or by comparing changed/unchanged counts.
+    let blind=k=="prices" && principal["role"]!="admin" && n(&principal,"view_prices")!=1;
+    let mut res=if preview&&!blind{parsed.preview()}else{json!({"rows":parsed.data.len()})};
+    if !blind{
+        for(a,b)in stats.as_object().unwrap(){res[a]=b.clone();}
+    }
     if direct && !stock {
         res["errorCount"]=json!(parsed.error_count);
         res["errors"]=json!(parsed.errors);

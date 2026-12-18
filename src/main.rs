@@ -177,7 +177,7 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
         "/api/me"=>{let mut user=u; user["server_version"]=json!(env!("CARGO_PKG_VERSION")); user["material_requests"]=json!(true);user["password_requests"]=json!(true); reply(user)},
         "/api/requests/slip"=>reply(orders::slip(db,&u,q(qv,"id"))?),
         "/api/online"=>{guard(&["admin"])?;require_global(&u)?;reply(orders::online(db)?)},
-        "/api/search-history"=>reply(json!(rows(db,"SELECT id,filters,searched,pinned,uses FROM stock_searches WHERE owner=? ORDER BY pinned DESC,searched DESC,id DESC LIMIT 120",&[u["id"].clone()])?)),
+        "/api/search-history"=>reply(json!(rows(db,"SELECT id,filters,searched,pinned,uses FROM stock_searches WHERE owner=? AND searched>? ORDER BY pinned DESC,searched DESC,id DESC LIMIT 120",&[u["id"].clone(),json!(data::search_cutoff())])?)),
         "/api/push/config"=>{
             guard(&["keeper"])?;
             reply(json!({"publicKey":s.push.as_ref().map(|config|&config.public_key)}))
@@ -290,12 +290,24 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
             }else{xlsx("lx02",&headers,&values,"Ton kho LX02")}
         },
         "/api/prices/template.xlsx"=>{
-            guard(&["admin"])?;require_global(&u)?;
+            guard(&["admin","keeper"])?;require_global(&u)?;
             xlsx("mau-gia-vat-tu",excel::PRICE_H,&[],"Gia vat tu")
         },
         "/api/imports"=>{guard(&["admin","keeper"])?;let mut w=String::new();let mut a=vec![];if !scope.is_empty(){w="WHERE uid=?".into();a.push(u["id"].clone());}
             reply(json!(rows(db,&format!("SELECT id,file,rows,uid,at,scope,replaced,sheet,mode,added,updated,unchanged,zeroed,missing FROM imports {w} ORDER BY id DESC LIMIT 100"),&a)?))},
-        "/api/usage/sources"=>{guard(&["admin","keeper"])?;require_global(&u)?;let mut res=json!({});for k in ["history","machines","total","prices"]{if k=="prices" && role!="admin"{continue}let t=excel::table(k)?;res[k]=json!({"total":count(db,&format!("SELECT COUNT(*) n FROM {t}"),&[])?,"last":one(db,"SELECT file,rows,added,updated,unchanged,at,uid FROM usage_imports WHERE kind=? ORDER BY id DESC LIMIT 1",&[json!(k)])?});}reply(res)},
+        "/api/usage/sources"=>{
+            guard(&["admin","keeper"])?;require_global(&u)?;
+            let mut res=json!({});
+            for k in ["history","machines","total","prices"]{
+                let t=excel::table(k)?;
+                let fields=if k=="prices"&&!prices{"file,rows,at"}else{"file,rows,added,updated,unchanged,at,uid"};
+                res[k]=json!({
+                    "total":count(db,&format!("SELECT COUNT(*) n FROM {t}"),&[])?,
+                    "last":one(db,&format!("SELECT {fields} FROM usage_imports WHERE kind=? ORDER BY id DESC LIMIT 1"),&[json!(k)])?
+                });
+            }
+            reply(res)
+        },
         "/api/usage/latest-dates"=>reply(query::movement_dates(db,qv,&scope)?),
         "/api/usage/material"=>reply(query::usage(db,qv,&scope)?),
         "/api/usage/history.xlsx"=>xlsx("lich-su-su-dung",query::HISTORY_EXPORT_H,&query::history_export(db,qv,&scope)?,"Lich su SAP"),
@@ -479,6 +491,7 @@ fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Inpu
         let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let user=accounts::session(&tx,token,&[],false)?;
         let owner=text(&user,"id");
+        data::purge_searches(&tx)?;
         if let Some(action)=i.json.get("action"){
             let id=n(&i.json,"id");
             let changed=match action.as_str(){
@@ -638,7 +651,8 @@ async fn api(State(s):State<AppState>,ConnectInfo(addr):ConnectInfo<SocketAddr>,
                 "/api/import"|"/api/import/preview"=>(false,false),
                 _ if route.starts_with("/api/usage/import/")=>{
                     let k=&route["/api/usage/import/".len()..];
-                    (excel::usage_kind(k.strip_suffix("/preview").unwrap_or(k))?=="prices",true)
+                    excel::usage_kind(k.strip_suffix("/preview").unwrap_or(k))?;
+                    (false,true)
                 },
                 _=>return Err(Error::new(404,"Tuyến tải tệp không hợp lệ.")),
             };
@@ -772,6 +786,21 @@ async fn main()->std::result::Result<(),Box<dyn std::error::Error>>{
         None=>tokio::net::TcpListener::bind((host.as_str(),port)).await?,
     };
     if let Some(config)=push{tokio::spawn(push::worker(db.clone(),config));}
+    // Also expire old searches when the warehouse stays online with no users.
+    let history_db=db.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(3600)).await;
+            let path=history_db.clone();
+            let cleanup=tokio::task::spawn_blocking(move || {
+                let conn=data::connect(&path)?;
+                data::purge_searches(&conn)
+            }).await;
+            if !matches!(cleanup,Ok(Ok(_))){
+                eprintln!("Chưa dọn được lịch sử tìm kiếm. Sẽ thử lại sau.");
+            }
+        }
+    });
     println!("Trung tâm Vật tư Rust V{} | {} | {}",env!("CARGO_PKG_VERSION"),listener.local_addr()?,db.display());
     if desktop{println!("DESKTOP_READY");}
     axum::serve(listener,app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move{

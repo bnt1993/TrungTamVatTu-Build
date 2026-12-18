@@ -1,4 +1,4 @@
-# Trung tâm Vật tư V3.7.7
+# Trung tâm Vật tư V3.7.8
 
 ## Trước khi nâng cấp
 
@@ -10,7 +10,9 @@
 
 ## Kết nối
 
-**Chạy riêng trên máy này** dùng kết nối nội bộ 127.0.0.1, không cần cấu hình HTTPS.
+**Máy chính** có thể chạy ngay khi để trống ô địa chỉ HTTPS. Máy chính vẫn dùng kho hiện có, hỗ trợ chạy nền và sao lưu. Khi để trống, kho chỉ hoạt động trên máy này. Chế độ **Chạy riêng trên máy này** cũng dùng kết nối nội bộ.
+
+Nếu đã chia sẻ kho ở phiên bản trước, sau khi nâng cấp hãy nhập lại địa chỉ HTTPS một lần trong **Đổi kết nối → Máy chính**. Cấu hình cũ chỉ ghi `host` sẽ mở kho cục bộ. Ứng dụng không đọc địa chỉ từ biến môi trường Windows nữa.
 
 **Chia sẻ qua LAN** yêu cầu proxy HTTPS chạy trên chính máy lưu kho, chứng chỉ hợp lệ được các máy trạm tin cậy và tên máy chủ do IT quản lý. Không còn dò máy qua UDP hoặc đăng nhập từ xa bằng HTTP. Chuẩn bị proxy trước khi dừng bản cũ.
 
@@ -26,13 +28,9 @@ https://kho.example.com {
 }
 ```
 
-3. Đặt biến môi trường Windows cho tài khoản chạy Máy chính. Dùng địa chỉ HTTPS gốc, không thêm đường dẫn. Đăng xuất rồi đăng nhập lại để tiến trình chạy nền nhận biến mới.
+3. Chọn **Máy chính**, nhập địa chỉ HTTPS gốc vào ô địa chỉ chia sẻ, chẳng hạn `https://kho.example.com`. Nhấn **Tiếp tục**. Nếu đang thay đổi kết nối, mở lại ứng dụng.
 
-```powershell
-[Environment]::SetEnvironmentVariable('BNT_HTTPS_ORIGIN','https://kho.example.com','User')
-```
-
-4. Chọn **Máy chính** trên máy lưu kho. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 3.7.7 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
+4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 3.7.8 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
 
 ## Tài khoản
 
@@ -41,7 +39,13 @@ https://kho.example.com {
 - Khi nhập Excel nhân viên, tối đa 2.000 dòng dữ liệu. ID mới cần phạm vi Bin hoặc TOÀN KHO. Nên để trống mật khẩu để nhận mật khẩu ngẫu nhiên. Nếu tự nhập, dùng ít nhất 8 ký tự, tối đa 72 byte UTF-8, có chữ hoa, số và ký tự đặc biệt. ID cũ giữ nguyên tên, chức danh, khu vực khi ô tương ứng trống. Cột mật khẩu không đổi thông tin đăng nhập của ID cũ.
 - Đăng nhập sai nhiều lần có thể phải chờ tối đa 10 phút. Không chia sẻ tài khoản. Khi rời máy hãy đăng xuất và khóa Windows.
 
+## Lịch sử tìm kiếm
+
+Lượt tìm hết hạn sau 30 ngày kể từ lần tìm gần nhất, kể cả lượt ghim. Máy chủ loại lượt hết hạn khỏi kết quả ngay khi đọc và dọn dữ liệu khi khởi động, khi ghi lịch sử và mỗi giờ. Không xóa yêu cầu, tồn kho hay nhật ký hoạt động.
+
 ## Nhập và xuất dữ liệu
+
+- Quản trị hoặc Thủ kho toàn kho chọn **Nhập dữ liệu → Nhập dữ liệu giá**. Nhập tệp Excel gồm **Mã SAP** và **Giá**. Việc cập nhật áp dụng cho mọi vị trí của mã SAP. Quản trị cấp riêng quyền xem và xuất giá. Chỉ quản trị toàn kho được tải lại phiên nhập giá.
 
 - Ưu tiên XLSX chỉ chứa dữ liệu. Bỏ macro, ActiveX và đối tượng nhúng. Giới hạn mỗi tệp 30 MiB, tối đa 10 tệp và 60 MiB cho một lượt nhập nhiều tệp. Mỗi XLSX tối đa 256 MiB sau giải nén. Lưu riêng bản gốc và kiểm tra nội dung trước khi nhập.
 - Windows dùng AMSI để yêu cầu quét tệp nhập. Mặc định vẫn kiểm tra định dạng khi dịch vụ quét không khả dụng. Đặt BNT_REQUIRE_AMSI=1 cho tài khoản chạy ứng dụng để từ chối nhập khi không gọi được dịch vụ. Khởi động lại, kiểm tra bằng tệp sạch. Duy trì phần mềm chống mã độc và cập nhật Windows, WebView2. XLS cũ không có cấu trúc ZIP của XLSX. Không mở tệp không rõ nguồn gốc.

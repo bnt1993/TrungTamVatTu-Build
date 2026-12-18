@@ -1,4 +1,11 @@
-# Trung tâm Vật tư 3.7.9 · Windows x64
+# Trung tâm Vật tư 3.8.0 · Windows x64
+
+## Tự tìm kho trong mạng LAN
+
+- Mở **Đổi kết nối** trên máy lưu kho, chọn **Máy chính**, để trống địa chỉ, đồng ý chia sẻ và mở lại ứng dụng. IP và mã đối chiếu nằm trong menu khay hệ thống **Địa chỉ máy chủ**.
+- Chọn **Máy trạm** trên máy khác, để trống địa chỉ. Chỉ xác nhận khi mã khớp. Từ lần sau ứng dụng tự tìm lại đúng Máy chính theo dấu vân tay SHA-256 của chứng chỉ, kể cả khi DHCP cấp IP mới.
+- Hai máy cần cùng mạng con IPv4 riêng. UDP 31735 dùng tìm máy, TCP 31736 dùng TLS. Máy trạm vẫn phải đăng nhập. Dịch vụ dữ liệu chỉ lắng nghe nội bộ. Các máy trạm LAN dùng chung giới hạn lần đăng nhập sai theo IP ở dịch vụ này.
+- Cấu hình cũ không tự bật chia sẻ. Chế độ chạy riêng và tùy chọn proxy HTTPS vẫn có sẵn. Xem phần Kết nối trong [hướng dẫn](docs/HUONG-DAN-377.md).
 
 ## Mở lại kho hiện có trong V3.7.9
 
@@ -77,6 +84,6 @@ Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 8.0.428
 
 - Dự án dùng nhánh main, workflow desktop-379, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
 - Chạy kiểm thử khôi phục trên dữ liệu giả, kiểm thử API và Excel, xác minh phiên bản, thử khởi động và chuyển thư mục với hai hồ sơ thử nghiệm.
-- Khi thành công, mở Artifacts → V3.7.9-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
+- Khi thành công, mở Artifacts → V3.8.0-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
 - Để tạo lại cảnh 3D, chạy npm ci rồi npm run build trong login-scene và đối chiếu public/login-3d.js. Cập nhật SHA-256 của các tệp thay đổi trong .circleci/source.json trước khi đẩy lên main.
 - CI ký máy chủ trước khi nhúng vào Desktop và ký EXE trước khi thử khởi động nếu môi trường Windows có chứng chỉ ký mã kèm khóa riêng trong CurrentUser/My và BNT_SIGN_THUMBPRINT. Bật BNT_REQUIRE_SIGNATURE=1 để dừng phát hành khi thiếu chứng chỉ. Nếu không cấu hình, gói chưa ký. Không đưa khóa riêng vào mã nguồn. Ảnh Windows, WebView2 và một số công cụ hệ thống vẫn phụ thuộc môi trường CI.

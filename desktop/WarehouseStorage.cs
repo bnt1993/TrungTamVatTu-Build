@@ -319,6 +319,7 @@ internal sealed partial class InventoryWindow
             tray.Visible = false;
             settings.Enabled = reload.Enabled = view.Enabled = false;
             status.Text = "Đang dừng máy chủ và chuyển dữ liệu. Vui lòng không tắt máy…";
+            lan?.Dispose();
             await server.StopForMoveAsync();
             await Task.Run(() => WarehouseStorage.MoveOffline(home, target, profileRoot, pointer));
             MessageBox.Show(this, $"Đã lưu kho tại {target}. Mở lại ứng dụng để sử dụng. Bản sao nằm trong thư mục SaoLuu tại nơi mới.", "Đã chuyển dữ liệu");

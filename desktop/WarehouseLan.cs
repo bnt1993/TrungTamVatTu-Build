@@ -85,20 +85,34 @@ internal sealed class WarehouseLan : IDisposable
         catch (NetworkInformationException) { return Array.Empty<Subnet>(); }
     }
 
-    internal static string[] LocalAddresses() => Networks().Select(n => n.Address.ToString()).Distinct().ToArray();
+    // HTTP and direct TLS can also use a private adapter without broadcast
+    // support. Enumerate current addresses separately from UDP discovery.
+    internal static string[] LocalAddresses()
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .OrderByDescending(n => n.GetIPProperties().GatewayAddresses.Any(g => Private(g.Address)))
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Where(u => Private(u.Address))
+                .Select(u => u.Address.ToString()).Distinct().ToArray();
+        }
+        catch (NetworkInformationException) { return Array.Empty<string>(); }
+    }
     public string Endpoints => LocalAddresses() is { Length: > 0 } ips
         ? string.Join(", ", ips.Select(ip => $"{ip}:{TransportPort}")) : "Chưa có IPv4 LAN riêng";
-    string[] BrowserUrls => server is { WebPort: > 0 } host
-        ? host.WebAddresses.Intersect(testing ? new[] { "127.0.0.1" } : LocalAddresses())
+    string[] BrowserUrls => server is { WebPort: > 0 }
+        ? (testing ? new[] { "127.0.0.1" } : LocalAddresses())
             .Select(ip => $"http://{ip}:{TransportPort}").ToArray()
         : Array.Empty<string>();
-    public string BrowserAddress => BrowserUrls.FirstOrDefault() ?? "Kiểm tra IP và mở lại Máy chính";
+    public string BrowserAddress => BrowserUrls.FirstOrDefault() ?? "Đang chờ IP mạng nội bộ";
     public bool CanDiscover => discovery != null;
     public string Description => $"{Environment.MachineName} · Mã {Code(Pin)}\n\n" +
         (server is { WebPort: > 0 }
             ? (BrowserUrls is { Length: > 0 } urls
                 ? "Trình duyệt · HTTP nội bộ\n" + string.Join("\n", urls)
-                : "Địa chỉ mạng đã thay đổi. Mở lại Máy chính để cập nhật đường dẫn.")
+                : "Chưa có địa chỉ IPv4 nội bộ. Kiểm tra Wi-Fi hoặc cáp mạng.")
             : "Trình duyệt đang tắt. Vào Đổi kết nối → Máy chính → Cho phép truy cập bằng trình duyệt.") +
         "\n\nMáy trạm EXE · chỉ cần nhập IP\n" + Endpoints +
         (CanDiscover ? "" : "\nKhông bật được tự tìm qua UDP. Hãy nhập IP trực tiếp.");
@@ -203,7 +217,8 @@ internal sealed class WarehouseLan : IDisposable
         testing = test;
         backend = new Uri(test ? LocalServer.TestAddress : LocalServer.Address).Port;
         destination = peer;
-        listener = new TcpListener(peer != null || test ? Loop : IPAddress.Any, peer == null ? TransportPort : test ? 0 : backend);
+        listener = localServer?.TlsReceiver ??
+            new TcpListener(peer != null || test ? Loop : IPAddress.Any, peer == null ? TransportPort : test ? 0 : backend);
         try
         {
             if (peer == null)
@@ -224,8 +239,11 @@ internal sealed class WarehouseLan : IDisposable
                 Pin = Fingerprint(identity);
             }
             else Pin = peer.Pin;
-            listener.ExclusiveAddressUse = true;
-            listener.Start();
+            if (localServer?.TlsReceiver == null)
+            {
+                listener.ExclusiveAddressUse = true;
+                listener.Start();
+            }
             if (discovery != null) _ = Task.Run(() => Answer(discovery, stop.Token));
             _ = Task.Run(() => Accept(stop.Token));
         }
@@ -404,28 +422,25 @@ internal sealed class WarehouseLan : IDisposable
             }
             var ip = ((IPEndPoint)incoming.Client.RemoteEndPoint!).Address;
             var local = ((IPEndPoint)incoming.Client.LocalEndPoint!).Address;
-            // Routed company VLANs can reach the chosen private address directly.
-            // Broadcast discovery remains confined to the local subnet.
-            if (!(testing ? IPAddress.IsLoopback(ip) : Private(local) && Private(ip))) return;
+            // With web sharing enabled, Server.exe owns port 3000 and passes
+            // TLS only to the already reserved loopback socket.
+            if (server?.TlsReceiver != null || testing)
+            {
+                if (!IPAddress.IsLoopback(local) || !IPAddress.IsLoopback(ip)) return;
+            }
+            else if (!Private(local) || !Private(ip)) return;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(6000);
-            // Peek once without consuming any bytes. A TLS handshake (0x16)
-            // always goes to the pinned EXE transport, even if it fails.
-            byte[] first = new byte[1];
-            if (await incoming.Client.ReceiveAsync(first.AsMemory(), SocketFlags.Peek, timeout.Token) != 1) return;
-            if (first[0] != 0x16)
+            if (server?.TlsReceiver == null)
             {
-                if (first[0] < 'A' || first[0] > 'Z') return;
-                if (server == null || server.WebPort == 0 || !server.Running ||
-                    !server.WebAddresses.Contains(local.ToString()))
+                byte[] first = new byte[1];
+                if (await incoming.Client.ReceiveAsync(first.AsMemory(), SocketFlags.Peek, timeout.Token) != 1) return;
+                if (first[0] != 0x16)
                 {
-                    await BrowserDisabled(incoming.GetStream(), timeout.Token);
+                    if (first[0] >= 'A' && first[0] <= 'Z')
+                        await BrowserDisabled(incoming.GetStream(), timeout.Token);
                     return;
                 }
-                using var web = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
-                await web.ConnectAsync(Loop, server.WebPort, timeout.Token);
-                await Relay(incoming.GetStream(), web.GetStream(), ct);
-                return;
             }
             using var secure = new SslStream(incoming.GetStream());
             await secure.AuthenticateAsServerAsync(new SslServerAuthenticationOptions {
@@ -482,6 +497,8 @@ internal sealed class WarehouseLan : IDisposable
         using var account = System.Text.Json.JsonDocument.Parse(await browser.GetStringAsync("/api/me"));
         if (account.RootElement.GetProperty("id").GetString() != "admin") throw new IOException("Web session missing");
         await ExpectPost("/api/logout", "{}", origin, HttpStatusCode.OK);
+        using var hidden = await browser.GetAsync("/desktop/lan-status");
+        if (hidden.StatusCode != HttpStatusCode.NotFound) throw new IOException("LAN status must stay local");
         using var expired = await browser.GetAsync("/api/me");
         if (expired.StatusCode != HttpStatusCode.Unauthorized) throw new IOException("Web session not revoked");
     }
@@ -500,7 +517,18 @@ internal sealed class WarehouseLan : IDisposable
         foreach (var text in new[] { "10.0.0.1:80", "8.8.8.8", "127.0.0.1", "10.1", "10.0.0.1/x", "user@10.0.0.1", "10.0.0.256" })
             if (DirectAddress(text) != null) throw new IOException("Accepted invalid IP");
         if (host.BrowserAddress != "http://127.0.0.1:3000") throw new IOException("Missing browser URL");
-        await BrowserSmokeTest(welcome);
+        // An idle browser tab must not block other clients.
+        using (var idle = new TcpClient(AddressFamily.InterNetwork))
+        {
+            await idle.ConnectAsync(Loop, TransportPort);
+            await BrowserSmokeTest(welcome);
+        }
+        using (var local = new HttpClient(new HttpClientHandler { UseProxy = false }))
+        {
+            string stats = await local.GetStringAsync(new Uri(new Uri(LocalServer.TestAddress), "/desktop/lan-status"));
+            if (!stats.Contains("\"web\":0") || !stats.Contains("\"tcp\":0"))
+                throw new IOException("Local traffic was counted as a workstation");
+        }
         var config = new Target(host.Pin, sample);
         if (Target.Read(config.Setting) != config || Target.Read("lan|" + host.Pin)?.Saved != host.Pin ||
             Target.Read("lan||10.12.34.56")?.Address?.Equals(sample) != true || Target.Read("lan|bad|10.12.34.56") != null ||
@@ -515,7 +543,7 @@ internal sealed class WarehouseLan : IDisposable
         // Exercise the direct path with UDP deliberately shut down.
         host.discovery.Dispose();
         var peer = await DirectPeer(Loop, null, test: true);
-        if (!peer.Direct || peer.Port != 3000 || host.Port != 3000 || peer.Pin != host.Pin) throw new IOException("Direct host lookup failed");
+        if (!peer.Direct || peer.Port != 3000 || host.Port == 3000 || host.server?.WebPort != 3000 || peer.Pin != host.Pin) throw new IOException("Direct host lookup failed");
         using var station = new WarehouseLan(peer, null, true);
         using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
             { Timeout = TimeSpan.FromSeconds(12) };

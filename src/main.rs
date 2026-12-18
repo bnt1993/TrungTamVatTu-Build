@@ -1,4 +1,5 @@
 mod orders;
+mod lan;
 mod scan;
 mod photos;
 mod accounts;
@@ -56,28 +57,6 @@ fn origin_check(s:&AppState,method:&Method,h:&HeaderMap)->Result<()>{
         if a.origin()!=b.origin()||!matches!(a.scheme(),"http"|"https"){return Err(Error::new(403,"Nguồn yêu cầu không hợp lệ"))}
     }Ok(())
 }
-// Only the optional browser listener uses Host to select the request origin.
-// The desktop runtime supplies an exact list of local IPv4 addresses. Never
-// accept a forwarded host, a DNS name, or a cross-origin write on this route.
-async fn browser_guard(
-    State(hosts): State<Arc<Vec<String>>>,
-    req: Request,
-    next: axum::middleware::Next,
-) -> Response {
-    let headers = req.headers();
-    let host = headerstr(headers, "host");
-    if headers.get_all("host").iter().count() != 1 || !hosts.iter().any(|h| h == host) {
-        return (StatusCode::FORBIDDEN, "Địa chỉ không thuộc Máy chính. Kiểm tra IP và mở lại ứng dụng nếu IP đã đổi.").into_response();
-    }
-    let origin = headerstr(headers, "origin");
-    let write = !matches!(req.method().as_str(), "GET" | "HEAD" | "OPTIONS");
-    if (write || headers.contains_key("origin")) &&
-        (headers.get_all("origin").iter().count() != 1 || origin != format!("http://{host}")) {
-        return (StatusCode::FORBIDDEN, "Nguồn yêu cầu không khớp với Máy chính.").into_response();
-    }
-    next.run(req).await
-}
-
 fn stock_route(path:&str)->bool{
     matches!(path,"/api/stock"|"/api/stock.csv"|"/api/stock.xlsx")
 }
@@ -788,11 +767,25 @@ async fn main()->std::result::Result<(),Box<dyn std::error::Error>>{
     let private_listener=if desktop{
         Some(tokio::net::TcpListener::bind(if lan{("127.0.0.1",3000)}else{("127.0.0.1",if smoke{38199}else{31734})}).await?)
     }else{None};
-    data::init(&db).map_err(|e|format!("{e:?}"))?;
     let secure=std::env::var("COOKIE_SECURE").as_deref()==Ok("1");let trust_proxy=std::env::var("TRUST_PROXY").as_deref()==Ok("1");
     let origin=std::env::var("APP_ORIGIN").ok().filter(|x|!x.is_empty());
     if let Some(o)=&origin{let url=url::Url::parse(o)?;if (secure && url.scheme()!="https")|| !url.username().is_empty() || url.password().is_some() || !matches!(url.scheme(),"https"|"http")||url.host_str().is_none()||url.path()!="/"||url.query().is_some()||url.fragment().is_some(){return Err("APP_ORIGIN phải là origin hợp lệ (không có path)".into())}}
     if trust_proxy && (!secure || origin.is_none()){return Err("TRUST_PROXY cần APP_ORIGIN HTTPS và COOKIE_SECURE=1".into())}
+    let web_listener = if desktop && !lan && !secure && !trust_proxy &&
+        args.get(2).map(String::as_str) == Some("--lan-browser") {
+        let tls_port = args.get(3).ok_or("Thiếu cổng TLS nội bộ")?.parse::<u16>()?;
+        if tls_port < 1024 || matches!(tls_port, 3000 | 31734 | 38199) {
+            return Err("Cổng TLS không hợp lệ.".into());
+        }
+        match lan::BrowserListener::bind(smoke, tls_port).await {
+            Ok(socket) => Some(socket),
+            Err(e) => {
+                println!("DESKTOP_WEB_BIND_FAILED");
+                return Err(e.into());
+            }
+        }
+    } else { None };
+    data::init(&db).map_err(|e|format!("{e:?}"))?;
     let push=push::Config::from_env(secure,origin.as_deref())?.map(Arc::new);
     let (shutdown,signal)=tokio::sync::watch::channel(false);
     let s=AppState{shutdown:signal,reset_limiter:Arc::new(accounts::Limiter::new().map_err(|e|format!("{e:?}"))?),changes:tokio::sync::broadcast::channel(128).0,push:push.clone(),db:db.clone(),secure,origin,trust_proxy,limiter:Arc::new(accounts::Limiter::new().map_err(|e|format!("{:?}",e))?),uploads:Arc::new(Semaphore::new(2)),inputs:Arc::new(Semaphore::new(32)),slots:Arc::new(Semaphore::new(8))};
@@ -803,32 +796,21 @@ async fn main()->std::result::Result<(),Box<dyn std::error::Error>>{
         .route("/app.ico",get(favicon)).route("/favicon.ico",get(favicon))
         .route("/app-192.png",get(app_icon_192)).route("/app-512.png",get(app_icon_512))
         .route("/manifest.webmanifest",get(manifest)).route("/push-sw.js",get(push_worker_js)).route("/health",get(health)).route("/api/{*path}",any(api)).fallback(not_found);
-    // Separate loopback HTTP from the desktop origin and external HTTPS mode.
-    // Both routers share the same database, limits, shutdown and request events.
     let mut browser_task = None;
-    if desktop && !lan && !secure && !trust_proxy && args.get(2).map(String::as_str) == Some("--lan-browser") {
-        let mut hosts = Vec::new();
-        for raw in args.iter().skip(3) {
-            let ip = raw.parse::<std::net::Ipv4Addr>()?;
-            if !ip.is_private() && !(smoke && ip.is_loopback()) {
-                return Err("Địa chỉ trình duyệt phải thuộc mạng nội bộ.".into());
-            }
-            hosts.push(format!("{ip}:3000"));
-        }
-        let socket = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
-        let port = socket.local_addr()?.port();
-        let mut web_state = s.clone();
-        web_state.origin = None; // browser_guard validates Host before origin_check
+    let mut app: Router = routes.clone().with_state(s.clone());
+    if let Some(socket) = web_listener {
+        let mut web_state = s;
+        web_state.origin = None; // lan::guard validates the destination IP and Origin.
         let mut stop = web_state.shutdown.clone();
-        let web: Router = routes.clone().with_state(web_state)
-            .layer(axum::middleware::from_fn_with_state(Arc::new(hosts), browser_guard));
+        let web: Router = routes.with_state(web_state)
+            .layer(axum::middleware::from_fn(lan::guard));
         browser_task = Some(tokio::spawn(async move {
-            axum::serve(socket, web.into_make_service_with_connect_info::<SocketAddr>())
+            axum::serve(socket, web.into_make_service_with_connect_info::<lan::BrowserPeer>())
                 .with_graceful_shutdown(async move { let _ = stop.changed().await; }).await
         }));
-        println!("DESKTOP_WEB_PORT {port}");
+        app = app.route("/desktop/lan-status", get(lan::status));
+        println!("DESKTOP_WEB_PORT 3000");
     }
-    let app: Router = routes.with_state(s);
     let listener=match private_listener{
         Some(socket)=>socket,
         None=>tokio::net::TcpListener::bind((host.as_str(),port)).await?,

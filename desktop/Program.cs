@@ -51,7 +51,7 @@ internal sealed class LocalServer : IDisposable
     public const string TestAddress = "http://127.0.0.1:38199/";
     private Process? process;
     public int WebPort { get; private set; }
-    public string[] WebAddresses { get; private set; } = Array.Empty<string>();
+    public System.Net.Sockets.TcpListener? TlsReceiver { get; private set; }
     public bool Running => process is { HasExited: false };
 
     public async Task<string?> StartAsync(string home, string profileRoot, string? secureOrigin, bool smoke = false, bool browser = false)
@@ -106,11 +106,15 @@ internal sealed class LocalServer : IDisposable
         }
         else start.Environment["APP_ORIGIN"] = (smoke ? TestAddress : Address).TrimEnd('/');
         WebPort = 0;
-        WebAddresses = Array.Empty<string>();
         if (browser && secureOrigin == null)
         {
-            WebAddresses = smoke ? new[] { "127.0.0.1" } : WarehouseLan.LocalAddresses();
-            start.Arguments += " --lan-browser " + string.Join(" ", WebAddresses);
+            // Keep the encrypted desktop endpoint private. Reserve its port
+            // before the server starts so no other process can claim it.
+            TlsReceiver = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0)
+                { ExclusiveAddressUse = true };
+            TlsReceiver.Start();
+            int port = ((System.Net.IPEndPoint)TlsReceiver.LocalEndpoint).Port;
+            start.Arguments += " --lan-browser " + port;
         }
         start.Environment["DB_FILE"] = Path.Combine(home, "data.db");
         process = Process.Start(start) ?? throw new IOException("Không chạy được máy chủ cục bộ.");
@@ -119,6 +123,8 @@ internal sealed class LocalServer : IDisposable
         while (await process.StandardOutput.ReadLineAsync(timeout.Token) is string line)
         {
             if (line.Contains("ID: admin")) welcome = line;
+            if (line == "DESKTOP_WEB_BIND_FAILED")
+                throw new IOException("Không mở được TCP 3000 trên Máy chính. Hãy dừng bản cũ ở khay hệ thống hoặc kiểm tra ứng dụng đang giữ cổng này.");
             const string webPrefix = "DESKTOP_WEB_PORT ";
             if (line.StartsWith(webPrefix, StringComparison.Ordinal) &&
                 int.TryParse(line[webPrefix.Length..], out int webPort) && webPort is > 0 and <= 65535)
@@ -131,6 +137,7 @@ internal sealed class LocalServer : IDisposable
     public async Task StopForMoveAsync()
     {
         var current = process ?? throw new IOException("Máy chủ chưa chạy.");
+        TlsReceiver?.Stop();
         current.StandardInput.Close();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
         await current.WaitForExitAsync(timeout.Token);
@@ -141,6 +148,7 @@ internal sealed class LocalServer : IDisposable
 
     public void Dispose()
     {
+        TlsReceiver?.Stop();
         if (process == null) return;
         try
         {
@@ -162,6 +170,7 @@ internal sealed partial class InventoryWindow : Form
     readonly WebView2 view = new() { Dock = DockStyle.Fill };
     readonly ToolStripLabel status = new("Đang khởi động…");
     readonly ToolStripButton settings = new("Đổi kết nối");
+    readonly ToolStripButton network = new("Kiểm tra LAN") { Visible = false };
     readonly ToolStripButton reload = new("Tải lại");
     RequestPreview? preview;
     readonly System.Windows.Forms.Timer checkInbox = new() { Interval = 10000 };
@@ -329,7 +338,7 @@ internal sealed partial class InventoryWindow : Form
         test = smoke;
         Result = test ? 1 : 0;
         config = Path.Combine(home, "connection.txt");
-        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.8.2";
+        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.8.3";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize = new Size(740, 540);
         Size = new Size(1280, 840);
@@ -337,12 +346,13 @@ internal sealed partial class InventoryWindow : Form
         WindowState = FormWindowState.Maximized;
         var bar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Padding = new Padding(10, 5, 10, 5) };
         settings.Alignment = reload.Alignment = ToolStripItemAlignment.Right;
+        network.Click += async (_, _) => await DiagnoseLan();
         var updates = new ToolStripButton("Cập nhật");
         updates.Alignment = backups.Alignment = ToolStripItemAlignment.Right;
         updates.Click += (_, _) => CheckUpdate();
         backups.Click += (_, _) => ManageBackups();
         recovery.Click += (_, _) => ManageRecovery();
-        bar.Items.AddRange(new ToolStripItem[] { status, settings, reload, updates, backups, recovery });
+        bar.Items.AddRange(new ToolStripItem[] { status, network, settings, reload, updates, backups, recovery });
         Controls.Add(view);
         Controls.Add(bar);
         settings.Enabled = reload.Enabled = false;
@@ -481,7 +491,7 @@ internal sealed partial class InventoryWindow : Form
     {
         using var box = new Form
         {
-            Text = "Kết nối kho vật tư · V3.8.2", Font = new Font("Segoe UI", 10),
+            Text = "Kết nối kho vật tư · V3.8.3", Font = new Font("Segoe UI", 10),
             ClientSize = new Size(568, 534), AutoScroll = true, StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
         };
@@ -640,15 +650,15 @@ internal sealed partial class InventoryWindow : Form
                 try
                 {
                     lan = WarehouseLan.Host(profileRoot, server);
-                    status.Text = "Máy chính · " + (target == BrowserHost ? lan.BrowserAddress : lan.Endpoints.Split(',')[0]) +
-                        " · Mã " + WarehouseLan.Code(lan.Pin);
-                    status.ToolTipText = lan.Description;
+                    RefreshLanLabel();
+                    lanRefresh.Tick += (_, _) => RefreshLanLabel();
+                    lanRefresh.Start();
                     status.Click += (_, _) => MessageBox.Show(this, LanInfo, "Địa chỉ cho máy trạm");
                 }
                 catch (Exception ex)
                 {
-                    status.Text = "Máy chính · Chưa chia sẻ LAN";
-                    MessageBox.Show(this, "Kho vẫn mở trên máy này. Không bật được LAN. Kiểm tra cổng TCP 3000 có bị chiếm và kho chứng chỉ cá nhân Windows.\n" + ex.Message, "Chia sẻ LAN");
+                    status.Text = server.WebPort > 0 ? "Máy chính · Web đang bật · EXE chưa kết nối" : "Máy chính · Chưa chia sẻ LAN";
+                    MessageBox.Show(this, "Không bật được kết nối EXE cho máy trạm. Kiểm tra cổng TCP 3000 và kho chứng chỉ cá nhân Windows.\n" + ex.Message, "Chia sẻ LAN");
                 }
             }
             if (host && test)
@@ -665,7 +675,7 @@ internal sealed partial class InventoryWindow : Form
                     throw new IOException("Missing automatic backups");
             }
             var core = view.CoreWebView2;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.8.2';");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.8.3';");
             if (local) await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryPhotoPicker=true;window.inventoryDataPicker=true;");
             if (!local)
             {
@@ -674,7 +684,7 @@ internal sealed partial class InventoryWindow : Form
                 try
                 {
                     using var info = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync(new Uri(url, "/health")));
-                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.8.2")
+                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.8.3")
                         Text += " · Máy chủ khác phiên bản, hãy cập nhật";
                 }
                 catch (Exception) { Text += " · Chưa xác định được phiên bản máy chủ"; }
@@ -759,7 +769,7 @@ internal sealed partial class InventoryWindow : Form
             }
             core.Navigate(url.AbsoluteUri);
             if (local) { backupOrigin = url; backups.Visible = recovery.Visible = true; }
-            if (host) StartTray(background);
+            if (host) { network.Visible = true; StartTray(background); }
             else if (local) StartBackupTimer();
         }
         catch (Exception ex)

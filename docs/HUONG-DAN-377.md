@@ -1,4 +1,4 @@
-# Trung tâm Vật tư V3.8.2
+# Trung tâm Vật tư V3.8.3
 
 ## Trước khi nâng cấp
 
@@ -15,9 +15,17 @@
 1. Dừng bản cũ trong khay hệ thống, mở bản mới trên máy đang giữ kho. Chọn **Đổi kết nối → Máy chính**, để trống ô địa chỉ HTTPS, tích **Cho phép truy cập bằng trình duyệt (HTTP nội bộ)** rồi nhấn **Tiếp tục**. Đọc cảnh báo và chỉ đồng ý nếu mạng nội bộ được công ty cho phép. Mở lại ứng dụng.
 2. Nhấp phải biểu tượng khay hệ thống, chọn **Sao chép địa chỉ web**. Nếu có nhiều card mạng, xem **Địa chỉ máy chủ** và chọn IP mà máy trạm truy cập được. Luôn để Máy chính chạy.
 3. Trên máy người dùng, dán cả đường dẫn vào Edge hoặc Chrome, ví dụ http://192.168.1.20:3000 rồi đăng nhập bằng tài khoản kho. Không cần cài EXE trên máy dùng trình duyệt. Dùng IP của Máy chính hiện tại, gồm cả http:// và cổng 3000.
-4. Nếu IP Máy chính thay đổi, mở lại ứng dụng trên Máy chính rồi gửi đường dẫn mới. Nếu chỉ máy khác không truy cập được, kiểm tra kết nối TCP 3000 và chính sách mạng với IT. Nếu máy báo chưa bật truy cập web, kiểm tra lại tùy chọn ở bước 1 và bảo đảm đã thoát hẳn bản cũ.
+4. Nếu IP Máy chính thay đổi, lấy và gửi lại đường dẫn mới. Máy chính cập nhật địa chỉ khi đang chạy. Nếu chỉ máy khác không truy cập được, kiểm tra kết nối TCP 3000 và chính sách mạng với IT. Nếu máy báo chưa bật truy cập web, kiểm tra lại tùy chọn ở bước 1 và bảo đảm đã thoát hẳn bản cũ.
 
 **Phạm vi chia sẻ**. Tùy chọn web mặc định tắt. HTTP không mã hóa mật khẩu, phiên đăng nhập hay dữ liệu. Chỉ cho phép các máy cần dùng trên mạng nội bộ tin cậy. Không chuyển tiếp cổng ra Internet. Khi cần mã hóa, dùng ứng dụng EXE hoặc proxy HTTPS do IT quản lý. Để tắt web, bỏ tích tùy chọn và mở lại Máy chính. EXE vẫn dùng kết nối mã hóa trên cùng cổng.
+
+### Kiểm tra khi Máy chính vào được nhưng máy khác không vào được
+
+1. Trên Máy chính mở **Kiểm tra LAN** từ thanh công cụ hoặc khay hệ thống. Giữ cửa sổ này mở. Khi đã bật web, màn hình cập nhật mỗi hai giây.
+2. Từ một máy khác mở đúng đường dẫn có đuôi /health trong cửa sổ. Đối chiếu thời điểm vừa thử với các mốc hiển thị. Các mốc là lần gần nhất từ bất kỳ máy khác nào, không lưu lịch sử địa chỉ hay nội dung yêu cầu.
+3. Nếu không có mốc nào thay đổi, kiểm tra đúng IP và thử lại bằng một cửa sổ mới. Nhờ IT kiểm tra đường mạng và quyền nhận TCP 3000 từ các máy trạm được phép cho tệp %LOCALAPPDATA%\BNT Works\TrungTamVatTu\bin\TrungTamVatTu.Server.exe trên tài khoản Windows chạy kho. Không cần tắt tường lửa.
+4. Nếu có **TCP 3000** nhưng chưa có **Web hợp lệ**, kiểm tra trình duyệt có chuyển http:// sang https:// hay dùng proxy khác hay không. Kết nối EXE cũng có thể làm mốc TCP thay đổi.
+5. Nếu **IP bị từ chối** thay đổi, nhờ IT kiểm tra cả địa chỉ nguồn và đích có thuộc dải IPv4 riêng được phép. Nếu **Web hợp lệ** thay đổi, máy chủ đã nhận yêu cầu có địa chỉ và nguồn hợp lệ. Ghi lại phản hồi hoặc mã lỗi trong trình duyệt nếu vẫn không mở được kho.
 
 ### Kết nối trực tiếp bằng IP trong ứng dụng Windows
 
@@ -49,7 +57,7 @@ https://kho.example.com {
 
 3. Chọn **Máy chính**, nhập địa chỉ HTTPS gốc vào ô địa chỉ chia sẻ, chẳng hạn `https://kho.example.com`. Nhấn **Tiếp tục**. Nếu đang thay đổi kết nối, mở lại ứng dụng.
 
-4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 3.8.2 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
+4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 3.8.3 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
 
 ## Tài khoản
 

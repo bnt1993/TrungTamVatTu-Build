@@ -71,6 +71,8 @@ internal static class WarehouseHost
 internal sealed partial class InventoryWindow
 {
     readonly NotifyIcon tray = new();
+    readonly System.Windows.Forms.Timer lanRefresh = new() { Interval = 15000 };
+    bool diagnosing;
     readonly System.Windows.Forms.Timer timer = new() { Interval = 15 * 60 * 1000 };
     readonly System.Windows.Forms.Timer activate = new() { Interval = 600 };
     readonly EventWaitHandle signal;
@@ -125,11 +127,96 @@ internal sealed partial class InventoryWindow
         finally { copying = false; }
     }
 
+    void RefreshLanLabel()
+    {
+        if (lan == null || stopping || movingData) return;
+        status.Text = server.Running
+            ? "Máy chính · " + (server.WebPort > 0 ? lan.BrowserAddress : "EXE · " + lan.Endpoints.Split(',')[0]) +
+              " · Mã " + WarehouseLan.Code(lan.Pin)
+            : "Máy chủ đã dừng · Mở lại ứng dụng";
+        status.ToolTipText = lan.Description;
+    }
+
+    async Task DiagnoseLan()
+    {
+        if (diagnosing || stopping || movingData || IsDisposed) return;
+        if (server.WebPort == 0 || !server.Running)
+        {
+            string hint = !server.Running ? "Máy chủ đã dừng. Hãy mở lại ứng dụng." :
+                secureOrigin != null ? "Đang dùng proxy HTTPS tại " + secureOrigin :
+                "Chưa bật truy cập web. Chọn Đổi kết nối → Máy chính → Cho phép truy cập bằng trình duyệt rồi mở lại ứng dụng.";
+            MessageBox.Show(hint, "Kiểm tra LAN");
+            return;
+        }
+        diagnosing = true;
+        try
+        {
+            using var box = new Form {
+                Text = "Kiểm tra LAN · Máy chính", StartPosition = FormStartPosition.CenterScreen,
+                Font = new Font("Segoe UI", 10), ClientSize = new Size(585, 404),
+                FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
+            };
+            var help = new Label { Left = 16, Top = 14, Width = 555, Height = 55,
+                Text = "Giữ cửa sổ này mở. Trên máy khác, mở đường dẫn /health bên dưới rồi xem thời điểm kết nối có thay đổi không." };
+            var report = new TextBox { Left = 16, Top = 74, Width = 552, Height = 263,
+                ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, BackColor = SystemColors.Window };
+            var copy = new Button { Text = "Sao chép kết quả", Left = 16, Top = 353, Width = 188, Height = 35 };
+            var done = new Button { Text = "Đóng", DialogResult = DialogResult.OK, Left = 455, Top = 353, Width = 113, Height = 35 };
+            copy.Click += (_, _) => {
+                try { Clipboard.SetText(report.Text); }
+                catch (System.Runtime.InteropServices.ExternalException) { MessageBox.Show(box, "Hãy chọn nội dung rồi nhấn Ctrl+C."); }
+            };
+            box.Controls.AddRange(new Control[] { help, report, copy, done });
+            box.CancelButton = done;
+            using var client = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler {
+                UseProxy = false, AllowAutoRedirect = false
+            }) { Timeout = TimeSpan.FromSeconds(3), MaxResponseContentBufferSize = 4096 };
+            using var poll = new System.Windows.Forms.Timer { Interval = 2000 };
+            bool busy = false;
+            async Task ReadStatus()
+            {
+                if (busy || box.IsDisposed) return;
+                busy = true;
+                string message;
+                try
+                {
+                    var addresses = WarehouseLan.LocalAddresses();
+                    string links = addresses.Length == 0 ? "Chưa có IPv4 LAN riêng." :
+                        string.Join("\r\n", addresses.Select(ip => $"http://{ip}:{WarehouseLan.TransportPort}/health"));
+                    using var json = System.Text.Json.JsonDocument.Parse(
+                        await client.GetStringAsync(new Uri(new Uri(LocalServer.Address), "/desktop/lan-status")));
+                    long Read(string key) => json.RootElement.GetProperty(key).GetInt64();
+                    string When(long ms) => ms <= 0 ? "chưa ghi nhận" :
+                        DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("dd/MM HH:mm:ss");
+                    long tcp = Read("tcp"), web = Read("web"), denied = Read("denied");
+                    string hint = denied > Math.Max(tcp, web)
+                        ? "Có địa chỉ ngoài dải IP nội bộ bị từ chối. Kiểm tra mạng hoặc proxy với IT."
+                        : tcp == 0 && web == 0
+                        ? "Nếu thời gian vẫn trống sau khi thử, nhờ IT kiểm tra TCP 3000 tới TrungTamVatTu.Server.exe và đường mạng giữa hai máy."
+                        : web == 0 || tcp > web + 5000
+                        ? "Đã nhận TCP. Kiểm tra đúng http://, IP, cổng 3000 và cấu hình proxy."
+                        : "Đã nhận yêu cầu web hợp lệ. Đối chiếu thời gian với lần thử của bạn.";
+                    message = links + "\r\n\r\nTừ thiết bị khác kể từ khi mở kho\r\n" +
+                        $"TCP 3000 · {When(tcp)}\r\nWeb hợp lệ · {When(web)}\r\nIP bị từ chối · {When(denied)}\r\n\r\n{hint}";
+                }
+                catch (Exception) { message = "Không đọc được trạng thái máy chủ cục bộ. Kiểm tra Máy chính còn chạy."; }
+                finally { busy = false; }
+                if (!box.IsDisposed && report.Text != message) report.Text = message;
+            }
+            box.Shown += async (_, _) => await ReadStatus();
+            poll.Tick += async (_, _) => await ReadStatus();
+            poll.Start();
+            box.ShowDialog();
+        }
+        finally { diagnosing = false; }
+    }
+
     void StartTray(bool background)
     {
         hosting = true;
         var menu = new ContextMenuStrip();
         menu.Items.Add("Mở Trung tâm Vật tư", null, (_, _) => RestoreWindow());
+        menu.Items.Add("Kiểm tra LAN", null, async (_, _) => await DiagnoseLan());
         menu.Items.Add("Địa chỉ máy chủ", null, (_, _) => MessageBox.Show(
             LanInfo, "Địa chỉ cho máy trạm"));
         if (lan != null && server.WebPort > 0)
@@ -187,6 +274,7 @@ internal sealed partial class InventoryWindow
     void StopTray()
     {
         stopping = true;
+        lanRefresh.Dispose();
         timer.Dispose();
         activate.Dispose();
         tray.Visible = false;

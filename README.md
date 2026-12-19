@@ -36,7 +36,7 @@ Xem [Hướng dẫn nâng cấp và vận hành](docs/HUONG-DAN-377.md) để ki
 
 Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-377.md) trước khi nâng cấp máy chính. Tài liệu cũng có trong mục Artifacts của bản đóng gói.
 
-[Tài liệu cũ V3.7.2, chỉ tham khảo hình minh họa (PDF)](docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.7.2.pdf)
+[Tải hướng dẫn sử dụng cho tài khoản User V3.8.3 có hình minh họa (PDF)](docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.8.3.pdf)
 
 ## Đối chiếu 15 mục kiểm tra trong V3.7.7
 

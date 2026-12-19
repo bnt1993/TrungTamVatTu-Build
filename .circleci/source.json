@@ -1,5 +1,5 @@
 {
-  "revision": "3.8.3-cde6964fab93aa42",
+  "revision": "3.8.3-713da66671697c6b",
   "files": {
     ".circleci/build.ps1": "229c12b30a832776a5dfdb2a0c2d437be523e70679a0537da1025543f2840382",
     ".circleci/config.yml": "5bad8c7986fc64d4af6149c4bb0898bd6a40df6aaca897a9a4d55b70afac738d",
@@ -7,7 +7,7 @@
     ".gitignore": "645b56f916d88cb90fa762f6556a0761cfe9dcd0a67d3c64cbf1a606e0cd018f",
     "Cargo.lock": "005ebfdd6cb9bf0683f95faa3ff21215f42de1395e0ccd5f7cf45db08bd53a09",
     "Cargo.toml": "83dbb775d0c80aa00b7c38b73214b9162f35c5e52162583e67ee717ee9a4e4c0",
-    "README.md": "97f313d8a5e5a89b17928c00936e0e4ff23142beb8c4eebbcd749e3378cd71c1",
+    "README.md": "be7bab97bb6b823e58c30b52fcc47bc39cb59813906538e4f1c5eea3bec4fef5",
     "RECOVERY-377.md": "32ccd5945ac7696fc556cc18400583708739acb70632ded9264aa5d46e589516",
     "build.rs": "ee72217ec59ceb6401272e8cc8542b2aa67d7944e21d6257cd48ae9ce7860b1e",
     "desktop/Maintenance.cs": "918116dd20ae4c3fbe10f8136394a0ee39dcdb5a6dc8737295b26c3acf38cd36",
@@ -19,7 +19,7 @@
     "desktop/WarehouseSecurity.cs": "28b1b6b98c76450c88f8ca5ebe2b2dc966360dfb1cbf88c28185d816c6c57c70",
     "desktop/WarehouseStorage.cs": "dd83833b438038812824054fa74474227cf0dcc479585eb009c34f364fb31f5b",
     "docs/HUONG-DAN-377.md": "741e34443ce6021e05a607c6c94aef1e0baf36bca6ece40c7de7559da267a916",
-    "docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.7.2.pdf": "93e6b3256923894ce2394b265c9c6e54bc2d8f8c14ad65d5c16865f7bdc09213",
+    "docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.8.3.pdf": "506b269acb434ddba8749a4fa242a623b2856c2c4bb901313abacf506e03f545",
     "login-scene/build.mjs": "dbf3213921e7c86c3d6bbd5b7098912b72fa1d121134418c9e945d86a7a3e00e",
     "login-scene/package-lock.json": "effe579890a3284b11b1a1c2ce7fab335aef62ed875fc3de1ea29b9be95a940c",
     "login-scene/package.json": "9e640cbe91d91184856eaa1f9c262b24ab2298fee79e9ccf11e736ec18aea886",

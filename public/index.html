@@ -342,13 +342,41 @@
     <section id="us" hidden><div class="page-heading"><div><div class="eyebrow">QUẢN TRỊ HỆ THỐNG</div><h1>Tài khoản &amp; phân quyền</h1><p class="muted">Quản lý tài khoản và quyền truy cập kho.</p></div><button id="add-user" class="primary">+ Thêm tài khoản</button></div>
       <div class="surface" id="reset-inbox" hidden><h2>Yêu cầu đặt lại mật khẩu</h2><p class="muted">Xác minh danh tính qua kênh liên hệ đã biết trước khi duyệt.</p><div id="reset-pending"></div></div>
       <p id="pending-msg" role="status" class="message"></p>
-      <div class="surface user-import"><div class="section-header"><div><h2>Nhập danh sách nhân viên</h2><p>Tạo mới hoặc cập nhật theo ID. Kiểm tra cột Khu vực và quyền truy cập trước khi nhập.</p></div><a class="button" href="/api/users/template.xlsx"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg> Tải file mẫu</a></div><div class="row"><input id="us-f" type="file" accept=".xlsx,.xls" aria-label="File danh sách nhân viên"><button class="primary" id="us-go">Nhập danh sách</button></div><p class="muted">Để trống mật khẩu để tạo mật khẩu riêng cho mỗi tài khoản mới. Với ID cũ, ứng dụng bỏ qua cột mật khẩu và giữ lại tên, chức danh, khu vực nếu ô tương ứng trống.</p><p class="message" id="us-msg" role="alert"></p><div id="us-rep"></div></div>
-      <div class="surface"><div class="section-header"><div><h2>Danh sách tài khoản</h2><p id="user-count"></p></div><input id="user-search" placeholder="Tìm ID hoặc tên…" aria-label="Tìm tài khoản"></div><p class="message" id="u-msg" role="alert"></p><div class="table-scroll"><table><thead><tr><th>ID</th><th>Họ tên</th><th>Chức danh</th><th>Phạm vi bin</th><th>Phân quyền</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="u-body"></tbody></table></div></div>
+      <details class="surface user-import"><summary>Nhập danh sách nhân viên từ Excel</summary><div class="section-header"><div><p>Tạo mới hoặc cập nhật theo ID. Kiểm tra cột Khu vực và quyền truy cập trước khi nhập.</p></div><a class="button" href="/api/users/template.xlsx"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg> Tải file mẫu</a></div><div class="row"><input id="us-f" type="file" accept=".xlsx,.xls" aria-label="File danh sách nhân viên"><button class="primary" id="us-go">Nhập danh sách</button></div><p class="muted">Để trống mật khẩu để tạo mật khẩu riêng cho mỗi tài khoản mới. Với ID cũ, ứng dụng bỏ qua cột mật khẩu và giữ lại tên, chức danh, khu vực nếu ô tương ứng trống.</p><p class="message" id="us-msg" role="alert"></p><div id="us-rep"></div></details>
+      <div class="surface admin-list">
+        <div class="section-header"><div><h2>Danh sách tài khoản</h2><p id="user-count" role="status"></p></div><button type="button" id="user-clear">Xóa bộ lọc</button></div>
+        <form id="user-filters" class="admin-filters" aria-label="Lọc tài khoản">
+          <label class="user-query">Tìm tài khoản<input type="search" id="user-search" placeholder="ID, họ tên, chức danh, Bin…"></label>
+          <label>Trạng thái<select id="user-status"><option value="">Tất cả trạng thái</option><option value="active">Hoạt động</option><option value="pending">Chờ đổi mật khẩu</option><option value="locked">Đã khóa</option></select></label>
+          <label>Vai trò<select id="user-role"><option value="">Tất cả vai trò</option><option value="admin">Quản trị</option><option value="keeper">Thủ kho</option><option value="viewer">Người dùng</option></select></label>
+          <label>Phạm vi Bin<select id="user-scope"><option value="">Tất cả phạm vi</option><option value="all">Toàn kho</option><option value="limited">Theo khu vực</option></select></label>
+          <label id="history-filter">Quyền xem lịch sử<select id="user-history"><option value="">Tất cả quyền</option><option value="all">Mọi người dùng</option><option value="own">Chỉ phiếu cá nhân</option></select></label>
+          <label>Quyền xem giá<select id="user-prices"><option value="">Tất cả quyền</option><option value="yes">Được xem giá</option><option value="no">Không được xem</option></select></label>
+        </form>
+        <p class="message" id="u-msg" role="alert"></p><div class="table-scroll"><table><thead><tr><th>ID</th><th>Họ tên</th><th>Chức danh</th><th>Phạm vi bin</th><th>Vai trò và quyền</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="u-body"></tbody></table></div></div>
     </section>
-    <section id="audit" hidden><div class="page-heading"><div><div class="eyebrow">QUẢN TRỊ HỆ THỐNG</div><h1>Nhật ký hoạt động</h1><p class="muted">100 hoạt động gần nhất.</p></div><button id="audit-refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button></div><div class="surface"><p class="message" id="audit-msg" role="alert"></p><div class="table-scroll" id="audit-scroll" tabindex="0" role="region" aria-label="Nhật ký hoạt động"><table><thead><tr><th>Thời gian</th><th>Tài khoản</th><th>Thao tác</th><th>Đối tượng</th></tr></thead><tbody id="audit-rows"></tbody></table></div></div>
-<details class="surface" id="request-log"><summary>Lịch sử thay đổi yêu cầu</summary>
-<form id="log-search"><label for="log-id">ID yêu cầu</label><input id="log-id" type="number" min="1" placeholder="100 thay đổi mới nhất"><button>Tra cứu</button></form>
-<div id="log-results" aria-live="polite"></div></details></section>
+    <section id="audit" hidden><div class="page-heading"><div><div class="eyebrow">QUẢN TRỊ HỆ THỐNG</div><h1>Nhật ký hoạt động</h1><p class="muted">Thời gian hiển thị theo giờ Việt Nam (UTC+7).</p></div><button id="audit-refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button></div>
+      <div class="surface admin-list">
+        <div class="log-switch" role="group" aria-label="Loại nhật ký">
+          <button type="button" id="audit-activity" aria-pressed="true">Hoạt động hệ thống</button>
+          <button type="button" id="request-log" aria-pressed="false" hidden>Lịch sử thay đổi yêu cầu</button>
+        </div>
+        <form id="log-search" class="admin-filters" aria-label="Lọc nhật ký">
+          <label>Từ ngày<input id="log-from" name="from" type="date"></label>
+          <label>Đến ngày<input id="log-to" name="to" type="date"></label>
+          <label>Người thao tác<input id="log-actor" name="actor" type="search" placeholder="ID tài khoản" maxlength="100"></label>
+          <label>Thao tác<select id="log-action" name="action"><option value="">Tất cả thao tác</option></select></label>
+          <label class="log-request-only" hidden>ID yêu cầu<input id="log-id" name="id" type="number" min="1" step="1" placeholder="Số phiếu" disabled></label>
+          <label class="log-request-only" hidden>Trạng thái phiếu<select id="log-status" name="status" disabled><option value="">Tất cả trạng thái</option><option>Chờ xác nhận</option><option>Đã xác nhận</option><option>Đang mượn</option><option>Đã hoàn trả</option><option>Đã hủy</option><option>Đã xóa</option></select></label>
+          <label class="log-keyword"><span id="log-term-title">Đối tượng</span><input id="log-term" type="search" name="search" placeholder="ID, mã SAP, Bin…" maxlength="200"></label>
+          <div class="log-buttons"><button class="primary" type="submit">Tra cứu</button><button id="log-clear" type="button">Xóa bộ lọc</button></div>
+        </form>
+        <p class="message" id="audit-msg" role="status"></p>
+        <div class="table-scroll" id="audit-scroll" tabindex="0" role="region" aria-label="Nhật ký hoạt động"><table aria-label="Hoạt động hệ thống"><thead><tr><th>Thời gian</th><th>Tài khoản</th><th>Thao tác</th><th>Đối tượng</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
+        <div class="table-scroll" id="log-table" tabindex="0" role="region" aria-label="Các thay đổi trên phiếu" hidden><table aria-label="Lịch sử thay đổi yêu cầu"><thead><tr><th>Thời gian</th><th>Phiếu / Thao tác</th><th>Người thao tác</th><th>Nội dung thay đổi</th></tr></thead><tbody id="log-results"></tbody></table></div>
+        <div id="log-pages" class="pagination" hidden><span id="log-range" role="status" class="muted"></span><div class="pagination-controls"><button id="log-prev">‹ Trước</button><span class="page-indicator" id="log-page"></span><button id="log-next">Sau ›</button></div></div>
+      </div>
+    </section>
     <footer class="app-footer"><span>Trung tâm Vật tư · BNT Works</span><span id="build-info"></span><span>Dữ liệu nội bộ · Chỉ dùng theo quyền được cấp</span></footer>
   </main>
 </div>

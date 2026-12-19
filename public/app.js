@@ -677,40 +677,142 @@ $('import-all').onclick=()=>{
   message('sources-msg');
   for(const button of buttons)button.click();
 };
-async function loadAudit(){
-  message('audit-msg','Đang tải…',true);
-  try{const uid=me?.id;const d=await api('/api/audit');if(me?.id!==uid||me?.role!=='admin')return;$('audit-rows').innerHTML=d.map(r=>'<tr><td>'+esc(stamp(r.at))+'</td><td class="code">'+esc(r.uid)+'</td><td>'+esc(r.action)+'</td><td>'+esc(r.target||'—')+'</td></tr>').join('')||empty(4,'Chưa có nhật ký.');message('audit-msg');}catch(e){message('audit-msg',e.message);}
-}
-$('audit-refresh').onclick=loadAudit;
-$('log-search').onsubmit=async e=>{
-  e.preventDefault();
-  const user=me,box=$('log-results');
-  const describe=value=>{
-    if(!value)return '—';
-    const r=JSON.parse(value);
-    return [r.owner,r.material,r.bin,r.qty+' '+r.unit,r.type==='loan'?'Mượn':'Nhận',r.status,r.transfer?'Đã transfer':'Chưa transfer',r.note].filter(Boolean).join(' · ');
-  };
+let requestLog=false,logVersion=0,logPage=1,logTimer;
+const logForm=$('log-search');
+function logSnapshot(raw){
+  if(!raw)return null;
   try{
-    const events=await api('/api/request-events?id='+encodeURIComponent($('log-id').value));
-    if(user!==me)return;
-    box.textContent=events.length?'':'Chưa có thay đổi.';
-    for(const row of events){
-      const line=document.createElement('p');
-      line.textContent='#'+row.request_id+' · '+stamp(row.at)+' · '+row.actor+' · '+row.operation+(row.reason?'\nGhi chú thủ kho · '+row.reason:'')+'\nTrước · '+describe(row.previous)+'\nSau · '+describe(row.current);
-      box.append(line);
-    }
-  }catch(err){if(user===me)box.textContent=err.message;}
+    const value=JSON.parse(raw);
+    if(value && typeof value==='object' && !Array.isArray(value))return value;
+  }catch{}
+  return {invalid:true};
+}
+function changeDetails(row){
+  const before=logSnapshot(row.previous),after=logSnapshot(row.current);
+  const fields=[
+    ['Mã SAP',s=>s.material],['Bin',s=>s.bin],['Chủ phiếu',s=>s.owner],
+    ['Số lượng',s=>s.qty==null?'':[num(s.qty),s.unit].filter(Boolean).join(' ')],
+    ['Hình thức',s=>s.type==='loan'?'Mượn':s.type==='receive'?'Nhận':s.type],
+    ['Trạng thái',s=>s.status],['Transfer',s=>s.transfer==null?'':Number(s.transfer)?'Đã transfer':'Chưa transfer'],
+    ['Người xác nhận transfer',s=>s.verified_by],['Ghi chú',s=>s.note]
+  ];
+  const values=s=>fields.map(([,get])=>s&&!s.invalid?String(get(s)??''):'');
+  const left=values(before),right=values(after);
+  const changed=left.map((v,i)=>v!==right[i]);
+  const summary=(s,items)=>s?.invalid?'Không đọc được dữ liệu':items.map((v,i)=>
+    changed[i]?fields[i][0]+': '+(v||'—'):'').filter(Boolean).join(' · ');
+  const context=left.map((v,i)=>v&&!changed[i]?fields[i][0]+': '+v:'').filter(Boolean).join(' · ');
+  const line=(kind,title,detail)=>'<div class="delta '+kind+'"><b>'+title+'</b><span>'+esc(detail)+'</span></div>';
+  let html=context?'<div class="log-context">'+esc(context)+'</div>':'';
+  if(before&&after&&!before.invalid&&!after.invalid&&!changed.some(Boolean)){
+    html+='<div class="log-context">Không đổi nội dung phiếu.</div>';
+  }else if(before&&after){
+    html+=line('old','Trước',summary(before,left)||'Không đổi');
+    html+=line('new','Sau',summary(after,right)||'Không đổi');
+  }else if(after)html+=line('new','Tạo mới',summary(after,right)||'—');
+  else if(before)html+=line('old','Đã xóa',summary(before,left)||'—');
+  else html+='Không có dữ liệu chi tiết.';
+  if(row.reason)html+='<div class="log-context">Ghi chú · '+esc(row.reason)+'</div>';
+  return html;
+}
+function renderLogRow(r){
+  const time='<td class="log-time">'+esc(stamp(r.at))+'</td>';
+  if(!requestLog)return '<tr>'+time+'<td class="code">'+esc(r.uid)+'</td><td><span class="pill neutral">'+esc(r.action)+'</span></td><td>'+esc(r.target||'—')+'</td></tr>';
+  const tone=['Xóa','Hủy'].includes(r.operation)?'negative':['Sửa','Chưa transfer'].includes(r.operation)?'edit':'positive';
+  return '<tr>'+time+'<td><strong>#'+esc(r.request_id)+'</strong><span class="log-op '+tone+'">'+esc(r.operation)+'</span></td><td class="code">'+esc(r.actor)+'</td><td>'+changeDetails(r)+'</td></tr>';
+}
+async function loadAudit(page=1){
+  clearTimeout(logTimer);
+  const version=++logVersion,user=me;
+  if(user?.role!=='admin'||user.scope||(requestLog&&$('request-log').hidden))return;
+  const body=$(requestLog?'log-results':'audit-rows');
+  const params=new URLSearchParams(new FormData(logForm));
+  params.set('page',String(page));
+  $('log-pages').hidden=true;
+  body.replaceChildren();
+  if(!logForm.checkValidity()||($('log-to').value&&$('log-from').value>$('log-to').value)){
+    $('audit-msg').textContent=logForm.checkValidity()?'Từ ngày phải trước hoặc bằng Đến ngày.':'Kiểm tra lại ngày và ID yêu cầu.';
+    return;
+  }
+  $('audit-msg').textContent='Đang tải…';
+  try{
+    const data=await api((requestLog?'/api/request-events?':'/api/audit?')+params);
+    if(version!==logVersion||user!==me)return;
+    const select=$('log-action'),selected=select.value;
+    const choices=new Set(data.actions.map(a=>a.label));
+    if(selected)choices.add(selected);
+    select.replaceChildren(new Option('Tất cả thao tác',''),...Array.from(choices,label=>new Option(label,label)));
+    select.value=selected;
+    body.innerHTML=data.rows.map(renderLogRow).join('')||empty(4,'Không có hoạt động phù hợp.');
+    body.closest('.table-scroll').scrollTop=0;
+    logPage=data.page;
+    $('log-range').textContent=data.total?num((logPage-1)*data.size+1)+'–'+num((logPage-1)*data.size+data.rows.length)+' / '+num(data.total)+' bản ghi':'0 bản ghi';
+    $('log-page').textContent=logPage+' / '+data.pages;
+    $('log-prev').disabled=logPage<=1;
+    $('log-next').disabled=logPage>=data.pages;
+    $('log-pages').hidden=false;
+    $('audit-msg').textContent='';
+  }catch(error){
+    if(version===logVersion&&user===me)$('audit-msg').textContent=error.message;
+  }
+}
+function setLogMode(requests){
+  requestLog=requests;
+  $('audit-activity').setAttribute('aria-pressed',String(!requests));
+  $('request-log').setAttribute('aria-pressed',String(requests));
+  $('audit-scroll').hidden=requests;
+  $('log-table').hidden=!requests;
+  for(const label of logForm.querySelectorAll('.log-request-only')){
+    label.hidden=!requests;
+    label.querySelector('select,input').disabled=!requests;
+  }
+  $('log-term-title').textContent=requests?'Mã SAP hoặc Bin':'Đối tượng';
+  $('log-term').placeholder=requests?'Mã SAP, Bin…':'ID, mã SAP, Bin…';
+  $('log-action').replaceChildren(new Option('Tất cả thao tác',''));
+  $('log-term').value=$('log-id').value=$('log-status').value='';
+  $('audit-rows').replaceChildren();
+  $('log-results').replaceChildren();
+}
+$('audit-activity').onclick=()=>{if(requestLog){setLogMode(false);loadAudit();}};
+$('request-log').onclick=()=>{if(!$('request-log').hidden&&!requestLog){setLogMode(true);loadAudit();}};
+$('audit-refresh').onclick=()=>loadAudit();
+$('log-prev').onclick=()=>loadAudit(logPage-1);
+$('log-next').onclick=()=>loadAudit(logPage+1);
+$('log-clear').onclick=()=>{logForm.reset();loadAudit();};
+logForm.onsubmit=e=>{e.preventDefault();loadAudit();};
+logForm.oninput=e=>{
+  ++logVersion;
+  clearTimeout(logTimer);
+  $('log-pages').hidden=true;
+  if(e.target.matches('select,input[type=date]'))loadAudit();
+  else logTimer=setTimeout(()=>loadAudit(),300);
 };
-$('request-log').ontoggle=()=>{if($('request-log').open)$('log-search').requestSubmit();};
 function renderUsers(){
-  const f=$('user-search').value.trim().toLowerCase(),list=users.filter(u=>[u.id,u.name,u.title,u.scope].some(s=>String(s).toLowerCase().includes(f)));
+  const keyword=historyFold($('user-search').value.trim());
+  const matches=(key,value)=>!$('user-'+key).value||$('user-'+key).value===value;
+  const prices=u=>u.role==='admin'||!!u.view_prices;
+  const state=u=>!u.active?'locked':u.must?'pending':'active';
+  const states={locked:['three','Đã khóa'],pending:['one','Chờ đổi mật khẩu'],active:['fresh','Hoạt động']};
+  const list=users.filter(u=>matches('status',state(u))&&matches('role',u.role)
+    &&matches('prices',prices(u)?'yes':'no')&&matches('scope',u.scope?'limited':'all')&&matches('history',u.view_all_requests?'all':'own')
+    &&(!keyword||[u.id,u.name,u.title,u.scope||'Toàn kho'].some(v=>historyFold(String(v??'')).includes(keyword))));
   $('user-count').textContent=num(list.length)+' / '+num(users.length)+' tài khoản';
-  $('u-body').innerHTML=list.map(u=>'<tr><td class="code">'+esc(u.id)+'</td><td>'+esc(u.name)+'</td><td>'+esc(u.title||'—')+'</td><td>'+esc(u.scope||'Toàn kho')+'</td><td><span class="pill neutral">'+roles[u.role]+'</span></td><td><span class="age-tag '+(u.active?(u.must?'one':'fresh'):'three')+'">'+(u.active?(u.must?'Chờ đổi mật khẩu':'Hoạt động'):'Đã khóa')+'</span></td><td><div class="actions"><button class="compact" data-edit="'+esc(u.id)+'">Sửa</button>'+(u.id===me?.id?'':'<button class="compact" data-reset="'+esc(u.id)+'">Đặt lại MK</button><button type="button" class="compact remove-user" data-remove-user="'+esc(u.id)+'" aria-label="Xóa tài khoản '+esc(u.id)+'">Xóa</button>')+'</div></td></tr>').join('')||empty(7,'Không có tài khoản phù hợp.');
+  $('history-filter').hidden=!me?.material_requests;
+  $('u-body').innerHTML=list.map(u=>{
+    const [tone,status]=states[state(u)],id=esc(u.id);
+    const history='<small>'+(u.view_all_requests?'Lịch sử của mọi người':'Chỉ phiếu cá nhân')+'</small>'+
+      '<small>'+(prices(u)?'Được xem giá':'Không được xem giá')+'</small>';
+    return '<tr><td class="code">'+id+'</td><td>'+esc(u.name)+'</td><td>'+esc(u.title||'—')+'</td><td>'+esc(u.scope||'Toàn kho')+'</td>'+
+      '<td><span class="pill neutral">'+esc(roles[u.role])+'</span>'+history+'</td><td><span class="age-tag '+tone+'">'+status+'</span></td>'+
+      '<td><div class="actions"><button class="compact" data-edit="'+id+'">Sửa</button>'+(u.id===me?.id?'':'<button class="compact" data-reset="'+id+'">Đặt lại MK</button><button type="button" class="compact remove-user" data-remove-user="'+id+'" aria-label="Xóa tài khoản '+id+'">Xóa</button>')+'</div></td></tr>';
+  }).join('')||empty(7,'Không có tài khoản phù hợp.');
 }
 async function loadUsers(){
   try{const uid=me?.id;const d=await api('/api/users');if(me?.id!==uid||me?.role!=='admin')return;users=d;renderUsers();}catch(e){message('u-msg',e.message);}
 }
-$('user-search').oninput=renderUsers;
+$('user-filters').oninput=renderUsers;
+$('user-filters').onsubmit=e=>{e.preventDefault();renderUsers();};
+$('user-clear').onclick=()=>{$('user-filters').reset();renderUsers();};
 function clearIssued(){
   $('issued-values').value='';
   if($('issued-dialog').open)$('issued-dialog').close();
@@ -1041,7 +1143,9 @@ function resetRequests(){
   window.checkWarehouseInbox=null;
   window.chrome?.webview?.postMessage('end-inbox');
   requestStream?.close();requestStream=null;clearTimeout(refreshTimer);
-  $('log-results').replaceChildren();$('log-id').value='';$('request-log').open=false;
+  ++logVersion;clearTimeout(logTimer);logForm.reset();setLogMode(false);
+  $('log-pages').hidden=true;$('audit-msg').textContent=$('log-range').textContent='';
+  $('user-filters').reset();$('user-count').textContent='';$('request-log').hidden=true;
   for(const tab of Object.keys(requestPages)){requestPages[tab]=1;$(tab+'-pages').hidden=true;}
   pushSettings=null;renderPushStatus(false);message('push-message');
   $('request-count').textContent='';message('request-action-message');

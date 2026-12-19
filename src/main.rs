@@ -1,3 +1,4 @@
+mod admin_log;
 mod orders;
 mod lan;
 mod scan;
@@ -319,10 +320,8 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
         },
         "/api/users"=>{guard(&["admin"])?;require_global(&u)?;reply(accounts::all(db)?)},
         "/api/users/template.xlsx"=>{guard(&["admin"])?;require_global(&u)?;xlsx("mau-nhan-vien",excel::USER_H,&[vec![json!("kho.a"),json!("Trần Văn A"),json!("Nhân viên kho"),json!("0101,0102"),json!("Thủ kho"),json!("")],vec![json!("bt.01"),json!("Nguyễn Văn B"),json!("Kỹ thuật viên"),json!("TOÀN KHO"),json!("Người dùng"),json!("")]],"Nhan vien")},
-        "/api/request-events"=>{guard(&["admin"])?;require_global(&u)?;
-            let id=q(qv,"id").parse::<i64>().unwrap_or(0);
-            reply(json!(rows(db,"SELECT * FROM request_events WHERE ?1=0 OR request_id=?1 ORDER BY seq DESC LIMIT 100",&[json!(id)])?))},
-        "/api/audit"=>{guard(&["admin"])?;require_global(&u)?;reply(json!(rows(db,"SELECT uid,action,target,at FROM audit ORDER BY id DESC LIMIT 100",&[])?))},
+        "/api/request-events"=>{guard(&["admin"])?;require_global(&u)?;reply(admin_log::list(db,qv,true)?)},
+        "/api/audit"=>{guard(&["admin"])?;require_global(&u)?;reply(admin_log::list(db,qv,false)?)},
         p if p.starts_with("/api/database/batch/")=>{guard(&["admin","keeper"])?;let id=p.trim_start_matches("/api/database/batch/").strip_suffix(".xlsx").and_then(|i|i.parse::<i64>().ok()).filter(|i|*i>0).ok_or_else(||Error::new(404,"Phiên lưu không hợp lệ."))?;
             let (k,rs)=data::archive_export(db,&u,id)?;xlsx(&format!("LX02-phien-{id}-{k}"),excel::headers(&k)?,&rs,"Du lieu phien")},
         _=>Err(Error::new(404,"Không tìm thấy chức năng"))

@@ -1,5 +1,5 @@
 {
-  "revision": "3.8.3-713da66671697c6b",
+  "revision": "3.8.3-5f25a0a9d2c2d66b",
   "files": {
     ".circleci/build.ps1": "229c12b30a832776a5dfdb2a0c2d437be523e70679a0537da1025543f2840382",
     ".circleci/config.yml": "5bad8c7986fc64d4af6149c4bb0898bd6a40df6aaca897a9a4d55b70afac738d",
@@ -30,19 +30,19 @@
     "public/app-192.png": "64a004df0373fa47733c29af09c7cb29592a9b5de5a9ca8e116883e2852ae429",
     "public/app-512.png": "1b66797e80fa3950f07405de8a58040588e9c19ea699902f10b9bae020e85759",
     "public/app.ico": "b8f8f6b0467ac7011ae5cfdd73ecd87303036ebe3260e9a2eec11ce2e0574ae2",
-    "public/app.js": "8bbd6ba5f34bc753151e0bc238090c56ee12a22b3509feee0f7a8ac775fa9ac6",
-    "public/index.html": "c1e3bb85490c2b0682180d10b61b34ba2f6bda1d3a750dab8914b968be5494f1",
+    "public/app.js": "d9a5444697e5a352749933bae0c4c297d0c3d6f00e8728c9a924c4c49d56e72a",
+    "public/index.html": "52ccbb25413c79e5867cd3aef89b1a065e68c56a0da276fad814485133336253",
     "public/login-3d.js": "6da2747752e45ecacd329335e44dd4a36bb924e1a5ada606016e0f92e35bc863",
     "public/login-warehouse.webp": "db3d864ea4bede812e8ab178c3d2c065a359fcfe487643dd40a98824491b0936",
     "public/manifest.webmanifest": "1086a87f66320ff1990b5ceec3c2c1a67c863b7449d132b075dd2915b28a8d79",
     "public/operations.js": "9a016d7b25f4d034e64401c93dfef7b637a8d873f98d3e1572d38f17f0e77edb",
     "public/push-sw.js": "ad8a868b487d6a1ef94bdcab5c7939c493cf56e2a8113af394fbd5cc42e75192",
-    "public/styles.css": "7346f41c07b12e9fe1ca4a3e3f68d597af40e1801a48ab9685cf45e978ef5ba4",
+    "public/styles.css": "d42eb272cd82f274caf4071ecb5e48cd69c7b75f5b89083d1cdc4983c0d5ef5e",
     "src/accounts.rs": "fe53dab02dd7d0163ae69d4573e64a3c417c7dce8931917065399861e329e52c",
     "src/common.rs": "0bc47848be405f33c660395b64147a21de06dd0c48a8c8fed67114787379af92",
     "src/data.rs": "1c3184d916ee2d6f37e88fceeb1469b11817a81909d27c89205f5ba55b750042",
     "src/excel.rs": "856d913590114e145d80f767c0d830b8ccbc6db3cdc72bde71944666715621fd",
-    "src/main.rs": "9386edcc48d17732e35bd01c3e8847a349e60a6e962daaf7cd4996a33910510e",
+    "src/main.rs": "ccdb45b783b6a5a35c648686eb971207d484bd6c10aec1d733a2e120f9c3522d",
     "src/orders.rs": "369c0c0933b88c8d636b336730514192cfef944de06b203e6743fbcf8fe39930",
     "src/photos.rs": "2f2e395ada6df88e644d6b1f398cdc39d06650c44d6a7523d894117534b912e2",
     "src/push.rs": "8cf9fed721b186206e367b0b9b16cf6964902ddb156209270ba077fa69f91e6c",
@@ -52,8 +52,9 @@
     "src/scan.rs": "fcc84dc097914a4987213cfb12465620f87a3798a27170e9f9a03be69f8b4ad8",
     "src/schema.sql": "66a456660b82809fb40659323c1efb6d65cf1dd444c8e4b46bd31c4af885c901",
     "src/xlsx_meta.rs": "44ded2105e676207375fa5420bb9e01fe1fcbe2dbb3d880e6dda2c0b9766db4e",
-    "test/api.test.js": "a4d4f62bbe63d26ab23aa5a088777cfd6f56c362d82654f4bbc5424747cf6f22",
+    "test/api.test.js": "992180c298f6e94dd678aa391e3ecc0203f1844a31a32eea2ffaf1a6c4bdf719",
     "desktop/WarehouseLan.cs": "b6cb8e7287ddd3b6b9a4ce9c2581bb2cc01802b03fa2707bf2803cd43fc268ce",
-    "src/lan.rs": "c48c15235b52488a2d6a5e9671ba402fdce6cc40a345304f59ba5c4db1e59af2"
+    "src/lan.rs": "c48c15235b52488a2d6a5e9671ba402fdce6cc40a345304f59ba5c4db1e59af2",
+    "src/admin_log.rs": "e16a75eea37c42facd44ad9ab0c26036040cb49193dff0da57556babdac290ec"
   }
 }

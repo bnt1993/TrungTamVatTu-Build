@@ -481,6 +481,14 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     request.revision++;
     status(await action(keeper,'delete'),200);
     const log=status(await admin.request('/api/request-events?id='+request.id),200);
+    const filter=new URLSearchParams({page:'1',id:String(request.id),search:'0201-b',action:'Xóa',actor:'KEEPER',status:'Đã xóa'});
+    const found=status(await admin.request('/api/request-events?'+filter),200);
+    assert.equal(found.total,1);
+    assert.equal(found.rows[0].seq,log[0].seq);
+    filter.set('status','Đã hủy');
+    assert.equal(status(await admin.request('/api/request-events?'+filter),200).total,0);
+    status(await admin.request('/api/request-events?page=1&id=invalid'),400);
+    status(await viewer.request('/api/request-events?page=1'),403);
     assert.equal(log.length,5);
     assert.equal(JSON.parse(log[0].previous).qty,4);
     assert.equal(JSON.parse(log[0].current).status,'Đã xóa');
@@ -888,6 +896,26 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.equal(db.prepare("SELECT scope FROM users WHERE id='viewer'").get().scope,'0201');
     status(await viewer.request('/api/me'),401);
     const a=status(await admin.request('/api/audit'),200);assert.ok(a.some(x=>x.action==='Nhập LX02'));assert.ok(a.some(x=>x.action==='Đặt lại mật khẩu'));
+  });
+  await t.test('Nhật ký lọc trước phân trang, theo ngày Việt Nam và ký tự tìm kiếm nguyên văn',async()=>{
+    const add=db.prepare('INSERT INTO audit(uid,action,target,at) VALUES(?,?,?,?)');
+    add.run('Filter-Test','Cập nhật tài khoản','Mã_A%','2026-12-18T17:00:00.000Z');
+    add.run('Filter-Test','Cập nhật tài khoản','Mã_A%','2026-12-19T17:00:00.000Z');
+    for(let i=0;i<101;i++)add.run('Filter-Test','Nhập LX02',String(i),'2026-12-19T16:59:59.999Z');
+    const url='/api/audit?actor=filter-test&from=2026-12-19&to=2026-12-19';
+    const result=status(await admin.request(url+'&page=3'),200);
+    assert.equal(result.total,102);
+    assert.equal(result.pages,3);
+    assert.equal(result.rows.length,2);
+    assert.equal(result.rows[1].target,'Mã_A%');
+    const args=new URLSearchParams({action:'Cập nhật tài khoản',search:'_A%',page:'1'});
+    const filtered=status(await admin.request(url+'&'+args),200);
+    assert.equal(filtered.total,1);
+    assert.equal(filtered.rows[0].at,'2026-12-18T17:00:00.000Z');
+    assert.ok(filtered.actions.some(a=>a.label==='Nhập LX02'));
+    status(await admin.request('/api/audit?page=1&from=2026-02-29'),400);
+    status(await admin.request('/api/audit?page=1&from=2026-12-19&to=2026-12-18'),400);
+    status(await keeper.request('/api/audit?page=1'),403);
   });
   await t.test('Admin nhập nhiều tệp LX02, đối chiếu chung và giữ dữ liệu khi tệp trùng khóa',async()=>{
     const update=mk([['scoped','','Thủ kho']],['ID','Khu vực','Vai trò']);

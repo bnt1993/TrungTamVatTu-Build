@@ -727,6 +727,40 @@ internal sealed partial class InventoryWindow : Form
                     {
                         if (await core.ExecuteScriptAsync("window.inventoryDataPicker && !!document.querySelector('#choose-data-folder') && window.inventoryPhotoPicker === true && !!document.querySelector('#choose-photo-folder')") != "true")
                             throw new IOException("Missing photo folder picker");
+                        // Validate the shipped header in WebView2, without a session or any inventory requests.
+                        if (await core.ExecuteScriptAsync("""
+                            (() => {
+                              const byId = id => document.getElementById(id);
+                              const app = byId('app'), profile = byId('mobile-account');
+                              const account = byId('account-controls');
+                              const visible = node => !!node.getClientRects().length;
+                              const sample = {id:'demo', name:'Minh Anh', role:'admin', material_requests:true};
+                              const hidden = app.hidden;
+                              try {
+                                app.hidden = false;
+                                renderHeaderAccount(sample);
+                                if (!byId('cart-open').closest('header') || byId('avatar').textContent !== 'MA' ||
+                                    visible(account) || byId('nav-admin').parentElement.hidden) return false;
+                                profile.click();
+                                if (!visible(account) || !visible(byId('pw-btn')) || !visible(byId('out'))) return false;
+                                document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}));
+                                if (visible(account) || profile.getAttribute('aria-expanded') !== 'false') return false;
+                                const toggle = visible(byId('nav-more')) ? byId('nav-more') : byId('nav-admin');
+                                toggle.click();
+                                if (!visible(document.querySelector('#nav [data-t=audit]'))) return false;
+                                toggle.click();
+                                renderHeaderAccount({...sample, scope:'0101'});
+                                if (!byId('nav-admin').parentElement.hidden) return false;
+                                renderHeaderAccount({...sample, role:'viewer'});
+                                return byId('nav-data').parentElement.hidden && byId('nav-admin').parentElement.hidden &&
+                                    visible(document.querySelector('#nav [data-t=requests]')) &&
+                                    !visible(document.querySelector('#nav [data-t=inbox]'));
+                              } finally {
+                                app.hidden = hidden;
+                              }
+                            })()
+                            """) != "true")
+                            throw new IOException("Header navigation smoke test failed.");
                         if (core.Settings.IsGeneralAutofillEnabled || core.Settings.IsPasswordAutosaveEnabled || core.Settings.AreDevToolsEnabled ||
                             !IsHost(BrowserHost) || SharedOrigin(BrowserHost) != null || !IsHost(LanHost) || SharedOrigin(LanHost) != null || !IsHost("host") || SharedOrigin("host") != null || IsHost("local") ||
                             !IsHost("host|https://warehouse.example") || SharedOrigin("host|https://warehouse.example/") != "https://warehouse.example" ||

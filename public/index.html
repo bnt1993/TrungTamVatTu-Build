@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trung tâm Vật tư · Quản lý tồn kho</title>
 <meta name="author" content="BNT Works">
-<meta name="theme-color" content="#10475a">
+<meta name="theme-color" content="#ffffff">
 <link rel="icon" href="/app.ico" sizes="any">
 <link rel="apple-touch-icon" href="/app-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -69,8 +69,70 @@
 </main>
 <div id="app" hidden>
   <a href="#main-content" class="skip-link">Bỏ qua điều hướng</a>
-  <header class="topbar"><div class="top-inner"><div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m16 4 12 6-12 6-12-6 12-6Z"/><path d="M4 10v12l12 6 12-6V10M16 16v12M10 7l12 6v6"/></svg></span><span>Trung tâm Vật tư <small id="current-shift"></small></span></div><button type="button" id="server-status" title="Trạng thái máy chủ"><i></i><span><strong id="vn-time"></strong><small id="time-left"></small></span></button><button id="mobile-account" class="mobile-disclosure" type="button" aria-controls="account-controls" aria-expanded="false">Tài khoản <span aria-hidden="true">▾</span></button><div class="header-actions mobile-collapsible" id="account-controls"><span id="role" class="pill"></span><button id="theme" class="icon-btn" type="button" aria-pressed="false" aria-label="Đổi giao diện sáng tối" title="Đổi giao diện sáng tối"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15A9 9 0 0 1 9 4 9 9 0 1 0 20 15Z"/></svg></button><div class="profile"><span class="avatar" id="avatar">U</span><div><strong id="who"></strong><small id="who-sub"></small></div></div><button id="pw-btn" class="compact"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>Đổi mật khẩu</button><button id="out" class="compact"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m6-13 5 5-5 5M9 12h12"/></svg>Đăng xuất</button></div></div></header>
-  <div class="nav-wrap"><nav id="nav" aria-label="Điều hướng"><button data-t="st" class="active"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span> Tra cứu tồn kho</button><button data-t="usage"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span> Lịch sử sử dụng</button><button data-t="set" data-r="admin,keeper"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg></span> Nhập dữ liệu</button><button data-t="database" data-r="admin,keeper"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg></span> Database</button><button data-t="us" data-r="admin" data-global="1"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m1 4a5 5 0 0 1 4 5"/></svg></span> Tài khoản &amp; phân quyền <strong id="reset-badge" hidden></strong></button><button data-t="audit" data-r="admin" data-global="1"><span><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></svg></span> Nhật ký hoạt động</button><button data-t="searches" hidden>Lịch sử tìm kiếm</button><button data-t="requests" data-r="viewer" hidden>Lịch sử yêu cầu</button><button data-t="inbox" data-r="keeper,admin" hidden>Yêu cầu <span id="unread-count" hidden></span></button></nav></div>
+  <header class="warehouse-header">
+    <div class="warehouse-toolbar">
+      <button type="button" id="warehouse-home" aria-label="Trung tâm Vật tư, về trang tồn kho">
+        <svg viewBox="0 0 36 36" fill="currentColor" aria-hidden="true"><path d="M2.6 9 18 1 24.2 4.3 8.8 12.4ZM26.4 5.5 33.4 9.1 18 17 11 13.5Z"/><path d="M2 11 7.9 14.2V20L10.3 21.3V15.4L17 18.9V35L2 27ZM19 18.9 34 11V27L19 35Z"/></svg>Trung tâm Vật tư
+      </button>
+      <button type="button" id="server-status" title="Trạng thái máy chủ" aria-haspopup="dialog" aria-controls="system-dialog">
+        <i aria-hidden="true"></i><span id="connection-state">Đang kiểm tra</span>
+        <span class="header-clock"><small id="current-shift"></small><strong><span id="vn-time"></span><span id="vn-seconds"></span></strong></span>
+      </button>
+      <button id="theme" type="button" aria-pressed="false" aria-label="Đổi giao diện sáng tối"></button>
+      <button type="button" id="cart-open" aria-haspopup="dialog" aria-controls="cart-dialog" hidden>
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4H5L8 16H19L22 8H6M8.5 20A.8.8 0 1 0 10.1 20A.8.8 0 1 0 8.5 20M17.1 20A.8.8 0 1 0 18.7 20A.8.8 0 1 0 17.1 20"/></svg><span class="cart-label">Giỏ vật tư</span><b id="cart-count">0</b>
+      </button>
+      <div class="header-profile">
+        <button id="mobile-account" type="button" data-header-toggle aria-controls="account-controls" aria-expanded="false">
+          <span class="header-avatar" id="avatar" aria-hidden="true"></span>
+          <span class="profile-label"><strong id="who"></strong><small id="role"></small></span><svg class="ui-icon chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9 12 15 18 9"/></svg>
+        </button>
+        <div id="account-controls" class="header-panel">
+          <div class="account-summary">
+            <span class="header-avatar" id="account-avatar" aria-hidden="true"></span>
+            <div><strong id="account-name"></strong><small id="who-sub"></small></div>
+          </div>
+          <button id="account-theme" type="button" role="switch" aria-checked="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 14A9.1 9.1 0 1 1 10 3 7.3 7.3 0 0 0 20.8 14Z"/></svg>Giao diện tối<span class="theme-switch" aria-hidden="true"></span></button>
+          <button id="pw-btn" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10V7A5 5 0 0 1 17 7V10M5 10H19V21H5ZM12 14V17"/></svg>Đổi mật khẩu</button>
+          <button id="out" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4V20H10M10 12H22M17 7 22 12 17 17"/></svg>Đăng xuất</button>
+        </div>
+      </div>
+    </div>
+  </header>
+  <div class="warehouse-nav-wrap">
+    <nav id="nav" aria-label="Điều hướng chính">
+      <button type="button" data-t="st" class="nav-link"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7 12 2 21 7 12 12 3 7ZM3 7V17L12 22 21 17V7M12 12V22M7.5 4.5 16.5 9.5"/></svg><span class="stock-wide">Tra cứu tồn kho</span><span class="stock-short">Tồn kho</span></button>
+      <button type="button" data-t="requests" class="nav-link" data-r="viewer" hidden><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5H5A1 1 0 0 0 4 6V20A1 1 0 0 0 5 21H19A1 1 0 0 0 20 20V6A1 1 0 0 0 19 5H16 M8 3H16V7H8ZM8 12H16M8 16H14"/></svg>Phiếu của tôi</button>
+      <button type="button" data-t="inbox" class="nav-link" data-r="keeper,admin" hidden><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5H5A1 1 0 0 0 4 6V20A1 1 0 0 0 5 21H19A1 1 0 0 0 20 20V6A1 1 0 0 0 19 5H16 M8 3H16V7H8ZM8 12H16M8 16H14"/></svg>Yêu cầu<span id="unread-count" hidden></span></button>
+      <button class="nav-link" id="nav-more" type="button" data-header-toggle aria-controls="nav-options" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6H21M3 12H21M3 18H21"/></svg>Thêm</button>
+      <div id="nav-options">
+        <div class="nav-group" hidden>
+          <button class="nav-link" id="nav-history" type="button" data-header-toggle aria-controls="history-links" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11A8.7 8.7 0 1 1 5 17M3 5V11H9M12 7V12L15 14"/></svg>Lịch sử<svg class="ui-icon chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9 12 15 18 9"/></svg></button>
+          <div class="header-panel nav-list" id="history-links">
+            <strong class="nav-caption">Lịch sử</strong>
+            <button type="button" data-t="usage"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11A8.7 8.7 0 1 1 5 17M3 5V11H9M12 7V12L15 14"/></svg>Lịch sử sử dụng</button>
+            <button type="button" data-t="searches" hidden><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11A7 7 0 1 0 18 11A7 7 0 1 0 4 11M16 16L21 21"/></svg>Lịch sử tìm kiếm</button>
+          </div>
+        </div>
+        <div class="nav-group" hidden>
+          <button class="nav-link" id="nav-data" type="button" data-header-toggle aria-controls="data-links" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6A8 3.5 0 1 0 20 6A8 3.5 0 1 0 4 6M4 6V18A8 3.5 0 0 0 20 18V6M4 12A8 3.5 0 0 0 20 12"/></svg>Dữ liệu<svg class="ui-icon chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9 12 15 18 9"/></svg></button>
+          <div class="header-panel nav-list" id="data-links">
+            <strong class="nav-caption">Dữ liệu</strong>
+            <button type="button" data-t="set" data-r="admin,keeper"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M6 9 12 3 18 9M4 15V20H20V15"/></svg>Nhập dữ liệu</button>
+            <button type="button" data-t="database" data-r="admin,keeper"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6A8 3.5 0 1 0 20 6A8 3.5 0 1 0 4 6M4 6V18A8 3.5 0 0 0 20 18V6M4 12A8 3.5 0 0 0 20 12"/></svg>Database</button>
+          </div>
+        </div>
+        <div class="nav-group" hidden>
+          <button class="nav-link" id="nav-admin" type="button" data-header-toggle aria-controls="admin-links" aria-expanded="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2C15 4 17 4.8 21 5.5V11C21 17 16 20 12 22C8 20 3 17 3 11V5.5C7 4.8 9 4 12 2ZM8 12 11 15 16 9"/></svg>Quản trị<svg class="ui-icon chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9 12 15 18 9"/></svg></button>
+          <div class="header-panel nav-list" id="admin-links">
+            <strong class="nav-caption">Quản trị</strong>
+            <button type="button" data-t="us" data-r="admin" data-global="1"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8A4 4 0 1 0 16 8A4 4 0 1 0 8 8M4 21A8 6 0 0 1 20 21"/></svg>Tài khoản &amp; phân quyền<strong id="reset-badge" hidden></strong></button>
+            <button type="button" data-t="audit" data-r="admin" data-global="1"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5H5A1 1 0 0 0 4 6V20A1 1 0 0 0 5 21H19A1 1 0 0 0 20 20V6A1 1 0 0 0 19 5H16 M8 3H16V7H8ZM8 12H16M8 16H14"/></svg>Nhật ký hoạt động</button>
+          </div>
+        </div>
+      </div>
+    </nav>
+  </div>
   <main id="main-content" tabindex="-1" class="container">
     <section id="searches" hidden><div class="page-heading"><div><h1>Lịch sử tìm kiếm của tôi</h1><p class="muted">Tự xóa sau 30 ngày kể từ lần tìm gần nhất, kể cả mục đã ghim.</p></div></div><div class="surface history-panel">
     <div class="history-tools">
@@ -150,7 +212,7 @@
   </form>
 </dialog>
 <section id="st">
-      <div class="page-heading"><div><h1>Tra cứu tồn kho</h1><p class="muted" id="scope-label"></p></div><p id="last" class="status-line" role="status"><span class="status-dot"></span> Đang kiểm tra dữ liệu…</p><div class="actions"><button id="cart-open" class="compact" hidden>Giỏ <b id="cart-count">0</b></button><button id="refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button><a class="button primary" id="xlsx" href="/api/stock.xlsx"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg> Xuất Excel</a></div></div>
+      <div class="page-heading"><div><h1>Tra cứu tồn kho</h1><p class="muted" id="scope-label"></p></div><p id="last" class="status-line" role="status"><span class="status-dot"></span> Đang kiểm tra dữ liệu…</p><div class="actions"><button id="refresh"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 9a8 8 0 1 0 0 6M20 3v6h-6"/></svg> Làm mới</button><a class="button" id="xlsx" href="/api/stock.xlsx"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6V2H16L21 7V22H8V18M16 2V7H21M3 7H14V17H3ZM6.8 10L10.2 14M10.2 10L6.8 14"/></svg> Xuất Excel</a></div></div>
       <section class="surface inventory" aria-label="Tra cứu vật tư">
         <div class="stock-search-panel">
           <div class="stock-tools">
@@ -427,7 +489,8 @@
 </dialog>
 <dialog id="system-dialog" class="ops-dialog" aria-labelledby="system-title">
   <div class="dialog-header"><h2 id="system-title">Trạng thái hệ thống</h2><button data-close="system-dialog" aria-label="Đóng">×</button></div>
-  <strong id="connection-summary"></strong><p id="sync-summary"></p>
+  <strong id="connection-summary"></strong>
+  <p class="system-shift"><span id="shift-hours"></span><span id="time-left"></span></p><p id="sync-summary"></p>
   <section id="online-panel" hidden><h3>Tài khoản trực tuyến</h3><p class="muted">Có kết nối trong 90 giây gần nhất. Ngắt phiên sẽ đăng xuất tài khoản trên mọi thiết bị.</p><div id="online-list"></div></section>
   <div class="dialog-actions"><button data-close="system-dialog">Đóng</button><button id="check-server" class="primary">Kiểm tra lại</button></div>
 </dialog>

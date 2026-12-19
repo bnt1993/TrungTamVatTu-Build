@@ -28,7 +28,8 @@ function inventoryOperations(){
     const t=h*3600+m*60+s;
     const end=[21600,52200,82800,108000].find(v=>v>t);
     const remaining=end-t,fmt=v=>String(v).padStart(2,'0');
-    $('vn-time').textContent=time;
+    $('vn-time').textContent=time.slice(0,5);
+    $('vn-seconds').textContent=time.slice(5);
     $('time-left').textContent=(t<21600||t>=82800?'Vào ca sau ':'Còn ')+fmt(Math.floor(remaining/3600))+':'+fmt(Math.floor(remaining/60)%60)+':'+fmt(remaining%60);
     if(lastSync&&vnDay.format(new Date())!==dayChecked)checkSync();
   }
@@ -47,6 +48,7 @@ function inventoryOperations(){
   }
   function status(state,label){
     $('server-status').dataset.state=state;
+    $('connection-state').textContent=label.split(' · ')[0];
     $('server-status').title=label+' · Xem trạng thái hệ thống';
     $('connection-summary').textContent=label;
   }
@@ -261,8 +263,12 @@ function inventoryOperations(){
   const emptyCart=()=>({id:randomId(),items:[],note:''});
   const key=()=> 'lx02-cart-v1-'+JSON.stringify([me.id,me.scope,me.role]);
   let cart,sending=false;
-  function saveCart(){
+  function updateCartBadge(){
     $('cart-count').textContent=cart.items.length;
+    $('cart-open').setAttribute('aria-label','Giỏ vật tư, '+cart.items.length+' dòng');
+  }
+  function saveCart(){
+    updateCartBadge();
     try{
       if(cart.items.length)localStorage.setItem(key(),JSON.stringify(cart));else localStorage.removeItem(key());
     }catch{flash('Trình duyệt không lưu được giỏ. Hãy giữ trang này mở.','warn');}
@@ -410,13 +416,16 @@ function inventoryOperations(){
   function start(){
     updateClock();status('slow','Đang kiểm tra kết nối');
     $('cart-open').hidden=!enabled();
-    if(!enabled())return;
+    if(!enabled()){
+      status('unknown','Chưa có thông tin kết nối');
+      return;
+    }
     cart=emptyCart();
     try{
       const saved=JSON.parse(localStorage.getItem(key()));
       if(saved&&Array.isArray(saved.items)&&saved.items.length<=50&&saved.items.every(i=>i&&typeof i.material==='string')&&/^[\da-f]{32}$/.test(saved.id))cart=saved;
     }catch{}
-    $('cart-count').textContent=cart.items.length;
+    updateCartBadge();
     ping();
   }
   function tabChanged(){hideQuick();hidePhoto();hideHints();}

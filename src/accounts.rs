@@ -17,10 +17,7 @@ fn new_session(db:&Connection,uid:&Value,expires:i64)->Result<String>{
     Ok(token)
 }
 const NEW_PW_ERR:&str="Mật khẩu mới cần ít nhất 8 ký tự, tối đa 72 byte UTF-8, có chữ hoa, số và ký tự đặc biệt.";
-fn set_temporary_deadline(db:&Connection,id:&str)->Result<()>{
-    db.execute("UPDATE users SET temp_until=? WHERE id=?",rusqlite::params![ms()+86_400_000,id])?;
-    Ok(())
-}
+const DEFAULT_TEMP_PASSWORD:&str="00000000";
 fn check_retired_id(db:&Connection,id:&str)->Result<()>{
     if count(db,"SELECT COUNT(*) n FROM deleted_user_ids WHERE id=?",&[json!(id)])?>0{
         return Err(Error::bad("ID đã xóa được giữ cho lịch sử kho. Vui lòng chọn ID khác."))
@@ -35,17 +32,17 @@ pub(crate) fn strong_password(p:&str)->bool{
         &&p.bytes().any(|b|b.is_ascii_digit())
         &&p.bytes().any(|b|b.is_ascii_punctuation())
 }
-fn temporary_password(id:&str,b:&Value,issued:&mut Vec<Value>)->Result<String>{
+fn temporary_password(id:&str,b:&Value,issued:&mut Vec<Value>)->Result<(String,Option<i64>)>{
     let pw=match b.get("password"){
         None=>{
-            let secret=format!("T!7{}",hex::encode(rand::random::<[u8;12]>()));
-            issued.push(json!({"id":id,"password":secret}));
-            secret
+            issued.push(json!({"id":id,"password":DEFAULT_TEMP_PASSWORD}));
+            DEFAULT_TEMP_PASSWORD
         },
-        Some(value) if value.as_str().is_some_and(strong_password)=>text(b,"password"),
+        Some(Value::String(p)) if p==DEFAULT_TEMP_PASSWORD || strong_password(p)=>p.as_str(),
         _=>return Err(Error::bad(NEW_PW_ERR)),
     };
-    hash(&pw)
+    let until=(pw!=DEFAULT_TEMP_PASSWORD).then(||ms()+86_400_000);
+    Ok((hash(pw)?,until))
 }
 fn hash(s:&str)->Result<String>{bcrypt::hash(s,10).map_err(Error::internal)}
 fn verify(p:&str,h:&str)->bool{p.len()<=72&&bcrypt::verify(p,h).unwrap_or(false)}
@@ -80,7 +77,10 @@ pub fn login(db:&mut Connection,limiter:&Limiter,ip:&str,previous:&str,b:&Value)
     let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let latest=one(&tx,"SELECT hash,active,must,temp_until FROM users WHERE id=?",&[u["id"].clone()])?;
     if latest["hash"]!=u["hash"]||n(&latest,"active")!=1{return Err(Error::new(401,"Sai ID hoặc mật khẩu"))}
-    if n(&latest,"must")==1 && latest["temp_until"].as_i64().is_some_and(|t|t<=ms()){
+    // Legacy deadlines can be removed only after verifying the actual password.
+    if n(&latest,"must")==1 && pw==DEFAULT_TEMP_PASSWORD && !latest["temp_until"].is_null(){
+        tx.execute("UPDATE users SET temp_until=NULL WHERE id=?", [text(&u,"id")])?;
+    }else if n(&latest,"must")==1 && latest["temp_until"].as_i64().is_some_and(|t|t<=ms()){
         return Err(Error::new(401,"Mật khẩu tạm đã hết hạn. Liên hệ quản trị để đặt lại."))
     }
     exec(&tx,"DELETE FROM sessions WHERE exp<=? OR token=?",&[json!(ms()),json!(session_key(previous))])?;
@@ -114,11 +114,11 @@ fn admin_current(db:&Connection,u:&Value,token:&str)->Result<()>{
 pub fn create(db:&mut Connection,u:&Value,token:&str,b:&Value)->Result<Value>{
     let id=text(b,"id").trim().to_owned();let r=text(b,"role");if !valid_id(&id){return Err(Error::bad("ID chỉ gồm chữ, số, . _ - (2–32 ký tự)"))}
     if !role(&r){return Err(Error::bad("Phân quyền không hợp lệ"))}
-    let scope=scope_parse(&text(b,"scope"))?;let mut issued=vec![];let h=temporary_password(&id,b,&mut issued)?;
+    let scope=scope_parse(&text(b,"scope"))?;let mut issued=vec![];let (h,until)=temporary_password(&id,b,&mut issued)?;
     let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;admin_current(&tx,u,token)?;
     check_retired_id(&tx,&id)?;
     if !one(&tx,"SELECT 1 FROM users WHERE id=? COLLATE NOCASE",&[json!(id)])?.is_null(){return Err(Error::bad("ID đã tồn tại"))}
-    exec(&tx,"INSERT INTO users(id,name,title,hash,defhash,must,role,scope,active) VALUES(?,?,?,?,?,1,?,?,1)",&[json!(id),json!(name(b,&id)),json!(field(&b["title"],160)),json!(h),json!(""),json!(r),json!(scope)])?;set_temporary_deadline(&tx,&id)?;
+    exec(&tx,"INSERT INTO users(id,name,title,hash,defhash,must,role,scope,active,temp_until) VALUES(?,?,?,?,?,1,?,?,1,?)",&[json!(id),json!(name(b,&id)),json!(field(&b["title"],160)),json!(h),json!(""),json!(r),json!(scope),json!(until)])?;
     tx.execute("UPDATE users SET view_all_requests=?,view_prices=? WHERE id=?",rusqlite::params![b["view_all_requests"]==true,b["view_prices"]==true && r!="admin",id])?;
     audit(&tx,&text(u,"id"),"Tạo tài khoản",&id)?;tx.commit()?;Ok(json!({"ok":1,"issued":issued}))
 }
@@ -190,7 +190,7 @@ pub fn reject_reset(db:&mut Connection,u:&Value,token:&str,b:&Value)->Result<Val
 }
 pub fn reset(db:&mut Connection,u:&Value,token:&str,id:&str,b:&Value)->Result<Value>{
     if id==text(u,"id"){return Err(Error::bad("Hãy dùng chức năng đổi mật khẩu cho tài khoản hiện tại"))}
-    let mut issued=vec![];let h=temporary_password(&id,b,&mut issued)?;
+    let mut issued=vec![];let (h,until)=temporary_password(&id,b,&mut issued)?;
     let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;admin_current(&tx,u,token)?;
     if one(&tx,"SELECT 1 FROM users WHERE id=?",&[json!(id)])?.is_null(){return Err(Error::new(404,"Không có tài khoản này"))}
     let actor=text(u,"id");
@@ -202,7 +202,7 @@ pub fn reset(db:&mut Connection,u:&Value,token:&str,id:&str,b:&Value)->Result<Va
     }else{
         tx.execute("UPDATE password_requests SET state='approved',handled_by=?,handled_at=? WHERE uid=? AND state='pending'",rusqlite::params![actor,now(),id])?;
     }
-    exec(&tx,"UPDATE users SET hash=?,defhash=?,must=1 WHERE id=?",&[json!(h),json!(""),json!(id)])?;exec(&tx,"DELETE FROM sessions WHERE uid=?",&[json!(id)])?;set_temporary_deadline(&tx,id)?;
+    exec(&tx,"UPDATE users SET hash=?,defhash=?,must=1,temp_until=? WHERE id=?",&[json!(h),json!(""),json!(until),json!(id)])?;exec(&tx,"DELETE FROM sessions WHERE uid=?",&[json!(id)])?;
     audit(&tx,&text(u,"id"),"Đặt lại mật khẩu",id)?;tx.commit()?;Ok(json!({"ok":1,"issued":issued}))
 }
 fn map_role(s:&str)->&'static str{match plain(s).as_str(){"quantri"|"admin"=>"admin","thukho"|"keeper"=>"keeper","nguoidung"|"chixem"|"user"|"viewer"=>"viewer",_=>""}}
@@ -252,9 +252,8 @@ pub fn upload(db:&mut Connection,u:&Value,token:&str,buf:&[u8])->Result<Value>{
             return Err(Error::new(409,"Danh sách tài khoản đã thay đổi. Kiểm tra và nhập lại."))
         }
         if old["scope"]!=scope {audit(&tx,&text(u,"id"),"Nhập phạm vi Bin",&format!("{id} · {} → {scope}",text(&old,"scope")))?;}
-        if let Some(h)=hashed{
-            tx.execute("INSERT INTO users(id,name,title,hash,defhash,must,role,scope,active) VALUES(?,?,?,?,'',1,?,?,1)",rusqlite::params![id,display,title,h,r,scope])?;
-            set_temporary_deadline(&tx,&id)?;
+        if let Some((h,until))=hashed{
+            tx.execute("INSERT INTO users(id,name,title,hash,defhash,must,role,scope,active,temp_until) VALUES(?,?,?,?,'',1,?,?,1,?)",rusqlite::params![id,display,title,h,r,scope,until])?;
             created+=1;
         }else{
             tx.execute("UPDATE users SET name=?,title=?,role=?,scope=? WHERE id=?",rusqlite::params![display,title,r,scope,text(&old,"id")])?;

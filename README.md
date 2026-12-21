@@ -46,7 +46,7 @@ Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-377.md) trư�
 | H-02 | Đếm dữ liệu giải nén thực tế trước khi đọc XLSX, kiểm tra đường dẫn, đối tượng nhúng và gọi AMSI trên Windows. |
 | H-03 | Ngừng dò tìm UDP và HTTP qua LAN. Máy chính dùng proxy HTTPS, cookie Secure và HSTS. |
 | H-04 | Băm trước giao dịch ghi cho người mới. Kiểm tra lại trạng thái từng ID trong giao dịch và yêu cầu nhập lại nếu xung đột. |
-| M-01 | Giới hạn theo IP, cặp IP với ID và tổng theo ID. Cấp mật khẩu tạm riêng cho từng người. |
+| M-01 | Giới hạn theo IP, cặp IP với ID và tổng theo ID. Mặc định khi tạo, nhập Excel để trống mật khẩu hoặc đặt lại là `00000000` không hết hạn. Người biết ID có thể đăng nhập trước chủ tài khoản. Bắt buộc đổi mật khẩu trước khi vào kho. Mật khẩu mạnh do quản trị viên nhập có hạn 24 giờ. |
 | M-02 | Kiểm tra quyền thư mục và tệp, kiểm tra EXE trước UAC, hỗ trợ ký Authenticode khi có chứng chỉ. IT vẫn phải xác nhận quyền và chữ ký tại nơi cài. |
 | M-03 | Giữ các trường trống của nhân viên hiện có, bỏ qua mật khẩu khi cập nhật Excel, xóa bản băm phụ không dùng. |
 | M-04 | Nhập trực tiếp tiền tố Bin, xác nhận riêng quyền toàn kho. |

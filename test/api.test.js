@@ -140,7 +140,9 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const id='password-policy';
     const created=status(await post(admin,'/api/users',{id,role:'viewer',scope:'0201'}),200);
     assert.equal(created.activation,undefined);
-    status(await login(account,id,'00000000'),401);
+    assert.equal(created.issued[0].password,'00000000');
+    const deadline=()=>db.prepare('SELECT temp_until FROM users WHERE id=?').get(id).temp_until;
+    assert.equal(deadline(),null);
     const secret=created.issued[0].password;
     status(await login(account,id,secret),200);
     assert.equal(status(await account.request('/api/me'),200).must,1);
@@ -154,13 +156,23 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await account.request('/api/me'),401);
     {
       assert.equal(reset.activation,undefined);
-      assert.notEqual(reset.issued[0].password,secret);
-      const replacement=reset.issued[0].password;
+      assert.equal(reset.issued[0].password,secret);
+      assert.equal(deadline(),null);
+      // Legacy default with a stale deadline must still require a password change.
       db.prepare('UPDATE users SET temp_until=1 WHERE id=?').run(id);
-      status(await login(account,id,replacement),401);
-      db.prepare('UPDATE users SET temp_until=? WHERE id=?').run(Date.now()+60000,id);
+
     }
     status(await login(account,id,reset.issued[0].password),200);
+    assert.equal(deadline(),null);
+    status(await account.request('/api/stock'),403);
+    status(await post(admin,'/api/users/'+id+'/reset',{password:passwd}),200);
+    assert.ok(deadline()>Date.now());
+    db.prepare('UPDATE users SET temp_until=1 WHERE id=?').run(id);
+    status(await login(account,id,passwd),401);
+    status(await login(account,id,'00000000'),401);
+    status(await post(admin,'/api/users/'+id+'/reset',{}),200);
+    assert.equal(deadline(),null);
+    status(await login(account,id,'00000000'),200);
     assert.equal(status(await account.request('/api/me'),200).must,1);
   });
   await t.test('Cookie phiên được băm, làm mới khi đổi mật khẩu và thu hồi khi đăng xuất',async()=>{
@@ -843,6 +855,8 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const imported=status(await upload(admin,'/api/users/upload',book(id)),200);
     assert.equal(imported.created,1);
     assert.equal(imported.activations,undefined);
+    assert.equal(imported.issued[0].password,'00000000');
+    assert.equal(db.prepare('SELECT temp_until FROM users WHERE id=?').get(id).temp_until,null);
     status(await login(account,id,imported.issued[0].password),200);
     status(await post(account,'/api/password',{old:imported.issued[0].password,new:changed}),200);
     status(await remove(visitor),401);

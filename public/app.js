@@ -61,7 +61,7 @@ function clearSession(){
   $('folder-path').textContent='';
   message('folder-result');
   clearIssued();clearInterval(resetTimer);resetTicket=null;pendingVersion++;
-  $('reset-pending').replaceChildren();$('reset-badge').hidden=$('reset-inbox').hidden=true;
+  $('reset-total').textContent=$('reset-error').textContent='';$('reset-pending').replaceChildren();$('reset-badge').hidden=$('reset-inbox').hidden=true;
   message('pending-msg');
   resetHistory();lastRecordedSearch='';$('search-list').replaceChildren();resetRequests();requestId++;dbRequest++;dbPage=1;me=null;rows=[];users=[];detail=null;editingUser=null;resetUser=null;
   $('remove-id').textContent=$('remove-name').textContent='';
@@ -195,7 +195,6 @@ function start(){
   $('stock-scroll').classList.toggle('with-prices',canViewPrices());
   $('db-prices').hidden=me.role!=='admin'||!!me.scope;
   const server=me.server_version||'cũ';
-  for(const label of document.querySelectorAll('.temporary-ttl'))label.hidden=!me.server_version;
   const mismatch=!!window.chrome?.webview&&desktopVersion!==server;
   $('build-info').textContent='Máy chủ '+server+(window.chrome?.webview?' · Desktop '+(desktopVersion||'cũ'):'')+(mismatch?' · Khác phiên bản, hãy cập nhật cả Máy chính và máy trạm.':'');
   $('build-info').classList.toggle('mismatch',mismatch);
@@ -902,6 +901,7 @@ window.addEventListener('pagehide',clearIssued);
 function showIssued(result){
   if(!result?.issued?.length||me?.role!=='admin')return;
   const box=$('issued-values');
+  $('issued-title').textContent=result.issued.every(item=>item.password==='00000000')?'Mật khẩu tạm không hết hạn':'Mật khẩu tạm';
   box.rows=Math.min(12,result.issued.length+1);
   box.value=result.issued.map(item=>item.id+'\t'+item.password).join('\n');
   $('issued-dialog').showModal();
@@ -938,16 +938,21 @@ function openReset(id,ticket=null){
   $('reset-info').textContent='Đặt lại mật khẩu cho tài khoản '+id+(ticket?' · Yêu cầu #'+ticket:'');
   message('reset-msg');$('reset-dialog').showModal();
 }
+$('reset-refresh').onclick=()=>busy($('reset-refresh'),loadPending);
 async function loadPending(){
   if(!me?.password_requests||me.role!=='admin'||me.scope||me.must)return;
   const user=me,version=++pendingVersion;
+  $('reset-inbox').hidden=false;
+  if(!$('reset-pending').hasChildNodes())$('reset-total').textContent='· Đang tải…';
   try{
     const list=await api('/api/users/password-requests');
     if(me!==user||version!==pendingVersion)return;
-    $('reset-badge').hidden=$('reset-inbox').hidden=!list.length;
+    $('reset-error').textContent='';
+    $('reset-total').textContent='· '+list.length+' chờ xử lý';
+    $('reset-badge').hidden=!list.length;
     $('reset-badge').textContent=list.length;
     const box=$('reset-pending');
-    const html=list.map(row=>'<article><div><strong>'+esc(row.name)+' · '+esc(row.uid)+'</strong><small>#'+row.id+' · '+esc(stamp(row.created))+'</small></div>'+
+    const html=!list.length?'<p class="muted">Không có yêu cầu nào đang chờ.</p>':list.map(row=>'<article><div><strong>'+esc(row.name)+' · '+esc(row.uid)+'</strong><small>#'+row.id+' · '+esc(stamp(row.created))+'</small></div>'+
       (row.uid===user.id||!row.active?'':'<button class="primary" data-approve="'+row.id+'">Đặt lại mật khẩu</button>')+
       '<button data-reject="'+row.id+'">Từ chối</button></article>').join('');
     if(box.innerHTML!==html)box.innerHTML=html;
@@ -962,7 +967,13 @@ async function loadPending(){
         if(me===user)await loadPending();
       });
     };
-  }catch(err){if(me===user)message('pending-msg',err.message);}
+  }catch(err){
+    if(me!==user||version!==pendingVersion)return;
+    $('reset-total').textContent='';
+    $('reset-badge').hidden=true;
+    $('reset-pending').replaceChildren();
+    $('reset-error').textContent='Không tải được danh sách. '+err.message;
+  }
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadPending();});
 $('u-body').onclick=e=>{

@@ -82,7 +82,6 @@ pub fn init(path:&Path)->Result<()>{
             crate::index_request(&tx,&row)?;
         }
     }
-    tx.execute("UPDATE users SET temp_until=? WHERE must=1 AND temp_until IS NULL AND role<>'admin'",[ms()+86_400_000])?;
     // Discard obsolete V3.6 activation data without extending the original deadline.
     tx.execute("UPDATE users SET activation_hash=NULL WHERE activation_hash IS NOT NULL",[])?;
     crate::accounts::retire_legacy_sessions(&tx)?;

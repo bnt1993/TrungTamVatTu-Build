@@ -1338,6 +1338,7 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
     (row.request_type==='loan'?'Mượn':'Nhận')+' · '+(row.transferred?'Đã transfer':'Chưa transfer'),
     row.note?'Ghi chú gốc · '+row.note:'',
     operation==='receive_loan'?'Vật tư sẽ chuyển sang đã nhận và không còn trong danh sách đang mượn.':'',
+    operation==='transfer_on'||operation==='transfer_off'?'Chỉ cập nhật trạng thái trên phiếu. Giao dịch SAP không thay đổi.':'',
     operation==='verify_transfer'?'Sau khi xác nhận transfer, thủ kho chỉ có thể xóa yêu cầu kèm lý do.':'',
     operation==='delete'?'Lịch sử sẽ hiển thị trạng thái Đã xóa và lý do bạn nhập.':'',
     row.transferred&&['cancel','edit','delete'].includes(operation)?'Thay đổi này không tự điều chỉnh giao dịch SAP.':''
@@ -1462,10 +1463,10 @@ function requestTable(list,inbox){
       ? '<div class="request-row-actions">'+(state==='loaned'
         ? requestActionButton('return','Đã hoàn trả',false)
         : requestActionButton('confirm',pending||state==='cancelled'?'Xác nhận':'Xác nhận lại',state==='cancelled',loan?'Xác nhận cho mượn':''))+
-        requestActionButton('edit','Sửa',locked)+requestActionButton('cancel','Huỷ',locked||transferred,transferred?'Chủ phiếu cần hoàn tác transfer':'')+requestActionButton('delete','Xóa',locked||transferred)+'</div>'
+        requestActionButton('edit','Sửa',locked)+requestActionButton('cancel','Huỷ',locked||transferred,transferred?'Hãy hoàn tác transfer':'')+requestActionButton('delete','Xóa',locked||transferred)+'</div>'
       : state==='loaned'?requestActionButton('receive_loan','Nhận luôn',false)
       : pending&&!locked?'<button data-op="edit">Sửa</button> <button data-op="delete">Xóa</button>':'';
-    const canSet=!readOnly&&!keeperLocked&&!showOwner&&r.owner===me.id&&(state!=='cancelled'||transferred);
+    const canSet=!readOnly&&!keeperLocked&&(inbox?me.role==='keeper':r.owner===me.id)&&(state!=='cancelled'||transferred);
     const transfer=(canSet?'<select class="request-transfer" data-transfer data-value="'+(transferred?'done':'pending')+
       '" aria-label="Transfer yêu cầu #'+esc(r.id)+'"><option value="pending"'+(transferred?'':' selected')+'>Chưa transfer</option>'+
       '<option value="done"'+(transferred?' selected':'')+'>Đã transfer</option></select>':
@@ -1480,7 +1481,8 @@ function requestTable(list,inbox){
     const fields=[
       ['shift','Ca',shiftAt(r.created)],['id','ID',ops.slipButton(r)],['date','Ngày tạo',esc(stamp(r.created))],
       ['owner',showOwner?'Người yêu cầu':'Người xử lý',esc(showOwner?(r.owner_label||r.owner):handler)],
-      ['sap','Mã SAP',esc(r.material)],['bin','Bin',esc(r.bin)],['qty','Số lượng',esc(num(r.qty)+' '+r.uom)],
+      ['sap','Mã SAP',esc(r.material)],...(inbox?[['descr','Tên vật tư',esc(r.descr?.trim()||'—')]]:[]),
+      ['bin','Bin',esc(r.bin)],['qty','Số lượng',esc(num(r.qty)+' '+r.uom)],
       ['type','Loại',loan?'Mượn':'Nhận'],['note','Ghi chú',esc(r.note||'—')+(r.deleted_by?'<small class="deletion-note">Lý do xóa · '+esc(r.delete_reason)+'</small>':inbox&&r.last_reason?'<small class="keeper-last">Thủ kho · '+esc(r.last_reason)+'</small>':'')],
       ['state','Trạng thái','<span class="request-state '+state+'">'+requestLabels[state]+'</span>'+returnedAt],
       ['transfer','Transfer',transfer],['actions','Thao tác',actions]
@@ -1488,7 +1490,7 @@ function requestTable(list,inbox){
     return '<tr role="row" data-id="'+r.id+'">'+fields.map(([field,label,value])=>'<td role="cell" data-field="'+field+'"'+
       (field==='note'?' class="request-note"':'')+(value?' data-label="'+label+'"':' data-empty')+'>'+value+'</td>').join('')+'</tr>';
   });
-  const headers=['Ca','ID','Ngày tạo',showOwner?'Người yêu cầu':'Người xử lý','Mã SAP','Bin','Số lượng','Loại','Ghi chú','Trạng thái','Transfer','Thao tác'];
+  const headers=['Ca','ID','Ngày tạo',showOwner?'Người yêu cầu':'Người xử lý','Mã SAP',...(inbox?['Tên vật tư']:[]),'Bin','Số lượng','Loại','Ghi chú','Trạng thái','Transfer','Thao tác'];
   return '<div class="table-scroll request-table"><table role="table" aria-label="'+(inbox?'Yêu cầu vật tư':'Lịch sử yêu cầu')+'"><thead role="rowgroup"><tr role="row">'+
     headers.map(label=>'<th role="columnheader" scope="col">'+label+'</th>').join('')+'</tr></thead><tbody role="rowgroup">'+lines.join('')+'</tbody></table></div>';
 }

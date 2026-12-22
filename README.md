@@ -1,4 +1,17 @@
-# Trung tâm Vật tư 3.8.3 · Windows x64
+# Trung tâm Vật tư 3.9.0 · Windows x64
+
+## Nâng cấp từ 3.8.3
+
+Trên máy chính, sao lưu kho và kiểm tra bản sao trước khi thay EXE. Dừng ứng dụng cũ, mở bản mới bằng đúng thư mục dữ liệu đang dùng. Cập nhật các máy trạm đồng bộ. So sánh phiên bản và mã commit của hai bên trong thông tin hệ thống.
+
+- Sau khi chốt Transfer, thủ kho vẫn nhận trả vật tư mượn. Phiếu giữ thông tin người chốt. Muốn sửa Transfer hoặc chuyển sang Nhận luôn, thủ kho phụ trách Bin phải mở khóa và nhập lý do. Mở khóa giữ trạng thái Đã transfer và lưu nhật ký. Sau khi đối chiếu cần chốt lại.
+- Phiếu lẻ kiểm tra tổng tồn cùng SAP, Bin và đơn vị tại lúc gửi. Nếu vượt tồn, người lập xác nhận lại số dư. Giỏ hàng tiếp tục kiểm tra theo từng dòng.
+- Số chưa xem tính riêng cho từng thủ kho theo các phiếu chờ đã hiển thị trên trang đang xem. Lần nâng cấp đầu tiên tính lại từ các phiếu chờ hiện có. Không dùng mốc ID cũ trong trình duyệt.
+- Trạng thái cập nhật tính theo phạm vi Bin. Khi chỉ một phần được cập nhật, xem chi tiết trong Trạng thái hệ thống. Máy trạm đang tra cứu tự nạp lại tồn sau khi nhận phiên LX02 mới, thường trong khoảng 25 giây. Hộp thoại đang mở được giữ nguyên.
+- Tên vật tư ưu tiên dòng có tên, còn tồn và ngày GR mới. Tên thiếu được bổ sung khi có dữ liệu phù hợp. Tên đã lưu trong lịch sử được giữ nguyên.
+- Excel gộp các sheet dữ liệu có tiêu đề phù hợp. Dòng cùng khóa nhưng khác nội dung giữa các sheet bị từ chối. Danh sách nhân viên có nhiều sheet hợp lệ cần tách để tránh cấp nhầm quyền. Dùng ô kiểu số Excel cho số lượng, giá và định mức. Chuỗi mơ hồ như 1,250 hoặc 1.250 sẽ báo vị trí cần sửa.
+- Admin toàn kho có thể lọc nhanh tài khoản chờ đổi mật khẩu và kiểm tra mốc sao lưu tự động gần nhất ở phần Nhập dữ liệu. Chính sách mật khẩu tạm không đổi.
+
 
 ## Máy chính nhận kết nối web trực tiếp
 
@@ -76,7 +89,7 @@ Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-377.md) trư�
 ## Thay đổi trong V3.7.4
 
 - Trong **Yêu cầu**, cột **Tên vật tư** nằm sau **Mã SAP**, kể cả khi xuất Excel. Tên được lưu theo mã SAP, Bin và đơn vị khi tạo phiếu. Phiếu cũ lấy tên từ tồn kho khi nâng cấp. Dấu — cho biết chưa có tên.
-- Thủ kho có thể chọn **Đã transfer** hoặc **Chưa transfer** trong phạm vi Bin được cấp. Chủ phiếu vẫn có thể cập nhật ở lịch sử cá nhân. Thay đổi trạng thái trên phiếu không thực hiện giao dịch SAP.
+- Thủ kho có thể chọn **Đã transfer** hoặc **Chưa transfer** trong phạm vi Bin được cấp. Trước khi chốt, chủ phiếu vẫn có thể cập nhật ở lịch sử cá nhân. Thay đổi trạng thái trên phiếu không thực hiện giao dịch SAP.
 - Thủ kho duyệt yêu cầu trước khi xác nhận transfer. Với phiếu V3.7.3 còn chờ dù transfer đã xác nhận, mở hộp thư hoặc phiếu QR, đối chiếu thực tế rồi bấm **Xác nhận**. Lịch sử transfer được giữ lại.
 - Cảnh báo trên phiếu và giỏ dùng tổng tồn các lô trùng mã SAP, Bin và đơn vị. Dòng tra cứu vẫn hiển thị lượng của từng lô. Khi gửi vượt tồn, máy chủ kiểm tra lại số dư người dùng đã xem.
 - Nếu gửi lại giỏ đã bị xóa một phần hoặc toàn bộ, hệ thống báo rõ số dòng đã xóa. Hãy đối chiếu lịch sử theo mã G trước khi lập giỏ mới. Mã QR của giỏ vẫn mở được sau khi người lập xóa dòng đầu nếu còn dòng được phép xem.
@@ -89,7 +102,7 @@ Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 8.0.428
 
 ## Các tính năng từ V3.7.3
 
-- Khi Thủ kho xác nhận transfer, Thủ kho chỉ còn nút **Xóa** trên dòng đó. Mọi lần Thủ kho xóa đều cần lý do. Người tạo xem **Đã xóa** và lý do trong lịch sử, phiếu QR và Excel. Xóa phiếu không hoàn tác giao dịch SAP.
+- Mọi lần Thủ kho xóa đều cần lý do. Người tạo xem **Đã xóa** và lý do trong lịch sử, phiếu QR và Excel. Xóa phiếu không hoàn tác giao dịch SAP.
 - Âm báo yêu cầu mới gồm bốn nốt, dài khoảng hai giây trên Desktop và web. Trên trình duyệt, tương tác với trang sau khi đăng nhập để bật âm thanh.
 - Nhấp đúp vào dòng tồn kho không mở chi tiết. Dùng chuột phải và chọn **Chi tiết vật tư**. Nhấp đúp vào mã SAP vẫn mở mẫu yêu cầu.
 - Hai thẻ **Lịch sử sử dụng** tính riêng từng đơn vị trong phạm vi được cấp. Mức dùng tháng bằng tổng trị tuyệt đối lượng xuất 201 trong 12 tháng đến hôm nay theo giờ Việt Nam chia 12. Số ngày còn lại bằng tồn hiện tại chia cho mức dùng mỗi ngày của cùng kỳ. Thiếu tồn hoặc chưa có lượng xuất thì chưa thể ước tính. Hai thẻ không thay đổi theo bộ lọc bảng.
@@ -97,8 +110,8 @@ Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 8.0.428
 
 ## Đóng gói trên CircleCI
 
-- Dự án dùng nhánh main, workflow desktop-379, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
+- Dự án dùng nhánh main và nhánh kiểm thử codex/v3.9.0, workflow desktop-390, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
 - Chạy kiểm thử khôi phục trên dữ liệu giả, kiểm thử API và Excel, xác minh phiên bản, thử khởi động và chuyển thư mục với hai hồ sơ thử nghiệm.
-- Khi thành công, mở Artifacts → V3.8.3-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
+- Khi thành công, mở Artifacts → V3.9.0-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
 - Để tạo lại cảnh 3D, chạy npm ci rồi npm run build trong login-scene và đối chiếu public/login-3d.js. Cập nhật SHA-256 của các tệp thay đổi trong .circleci/source.json trước khi đẩy lên main.
 - CI ký máy chủ trước khi nhúng vào Desktop và ký EXE trước khi thử khởi động nếu môi trường Windows có chứng chỉ ký mã kèm khóa riêng trong CurrentUser/My và BNT_SIGN_THUMBPRINT. Bật BNT_REQUIRE_SIGNATURE=1 để dừng phát hành khi thiếu chứng chỉ. Nếu không cấu hình, gói chưa ký. Không đưa khóa riêng vào mã nguồn. Ảnh Windows, WebView2 và một số công cụ hệ thống vẫn phụ thuộc môi trường CI.

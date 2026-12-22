@@ -31,19 +31,25 @@ function inventoryOperations(){
     $('vn-time').textContent=time.slice(0,5);
     $('vn-seconds').textContent=time.slice(5);
     $('time-left').textContent=(t<21600||t>=82800?'Vào ca sau ':'Còn ')+fmt(Math.floor(remaining/3600))+':'+fmt(Math.floor(remaining/60)%60)+':'+fmt(remaining%60);
-    if(lastSync&&vnDay.format(new Date())!==dayChecked)checkSync();
+    if(syncInfo&&vnDay.format(new Date())!==dayChecked)checkSync();
   }
   setInterval(updateClock,1000);
-  let heartbeat,controller,connected=null,lastSync='',dayChecked='',syncWarned=false;
+  let heartbeat,controller,connected=null,syncInfo=null,dayChecked='',syncWarned=false;
   function checkSync(){
     dayChecked=vnDay.format(new Date());
-    const stale=!lastSync||vnDay.format(new Date(lastSync))<dayChecked;
-    const info=lastSync?'LX02 · '+stamp(lastSync):'Chưa có lịch sử nhập LX02';
-    $('sync-summary').textContent=info+(stale?' · Hôm nay chưa cập nhật tồn kho.':' · Đã cập nhật hôm nay.');
+    const {at,recent,areas=[]}=syncInfo||{};
+    const today=v=>v&&vnDay.format(new Date(v))===dayChecked;
+    const stale=!today(at),partial=stale&&today(recent);
+    const pending=areas.filter(([prefix,time])=>prefix&&!today(time)).map(([prefix])=>prefix);
+    const state=partial?'Mới cập nhật một phần':stale?'Chưa cập nhật hôm nay':'Đã cập nhật hôm nay';
+    const info=at?'LX02 · '+stamp(at):'Chưa có lần nhập đủ phạm vi';
+    $('sync-summary').textContent=state+' · '+info+
+      (pending.length?' · Bin chưa cập nhật đủ: '+pending.join(', '):'')+
+      (recent&&recent!==at?' · Lần nhập gần nhất trong phạm vi: '+stamp(recent):'');
     $('last').classList.toggle('stale',stale);
     $('last').title=$('sync-summary').textContent;
-    $('last').textContent=stale?'⚠ Chưa cập nhật LX02 hôm nay':info;
-    if(stale&&!syncWarned&&tabId==='st')flash('Tồn kho chưa được cập nhật hôm nay.','warn');
+    $('last').textContent=stale?'⚠ LX02 · '+state:info;
+    if(stale&&!syncWarned&&tabId==='st')flash('LX02 · '+state,'warn');
     syncWarned=stale;
   }
   function status(state,label){
@@ -79,9 +85,13 @@ function inventoryOperations(){
       if(reply.id!==user.id){clearSession();show('login');return;}
       const latency=Math.round(performance.now()-started);
       status(latency>1400?'slow':'ok',(latency>1400?'Kết nối chậm':'Đã kết nối')+' · '+latency+' ms');
+      const changed=syncInfo&&Number.isInteger(reply.stock_revision)&&reply.stock_revision!==syncInfo.id;
+      if((changed||connected===false)&&tabId==='st'&&!document.hidden&&
+          !document.querySelector('dialog[open]')&&!stockScroller.hasAttribute('aria-busy')){
+        load(false,false,true);
+      }
       if(connected===false){
         flash('Đã kết nối lại máy chủ.');
-        if(!document.querySelector('dialog[open]')&&tabId==='st'&&!stockScroller.hasAttribute('aria-busy'))load();
         if(tabId==='requests'||tabId==='inbox')refreshRequests(tabId);
         window.checkWarehouseInbox?.();
       }
@@ -171,7 +181,7 @@ function inventoryOperations(){
     setSearch('sap',r.material,true);page=1;load();
   }
   function stock(data){
-    lastSync=data.last.at||'';checkSync();
+    syncInfo=data.last;checkSync();
     const input=hintInput;
     if(!input||document.activeElement!==input||!input.value.trim()||!data.rows.length||tabId!=='st'||input.value.trim().includes('\n')||(searchMode()==='sap'&&/[,;\s]/.test(input.value.trim())))return;
     hintRows=Array.from(new Map(data.rows.map(r=>[r.material,r])).values()).slice(0,6);
@@ -432,7 +442,7 @@ function inventoryOperations(){
   function stop(){
     tabChanged();cart=null;sending=false;connected=null;
     clearTimeout(heartbeat);controller?.abort();controller=null;
-    lastSync='';syncWarned=false;hintInput=null;hintRows=[];sheet=[];toast.hidden=true;
+    syncInfo=null;syncWarned=false;hintInput=null;hintRows=[];sheet=[];toast.hidden=true;
     for(const id of ['cart-lines','online-list','stock-hints','slip-content','excel-preview','cart-error','sync-summary'])$(id).replaceChildren();
     $('cart-note').value='';$('excel-column').replaceChildren();
   }

@@ -176,7 +176,7 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
     let prices=role=="admin"||n(&u,"view_prices")==1;
     let guard=|roles:&[&str]|if roles.contains(&role.as_str()){Ok(())}else{Err(Error::new(403,"Tài khoản không đủ quyền"))};
     match path{
-        "/api/me"=>{let mut user=u; user["server_version"]=json!(env!("CARGO_PKG_VERSION")); user["material_requests"]=json!(true);user["password_requests"]=json!(true); reply(user)},
+        "/api/me"=>{let mut user=u; user["server_version"]=json!(env!("CARGO_PKG_VERSION")); user["material_requests"]=json!(true);user["password_requests"]=json!(true);user["tracked_inbox"]=json!(true);user["server_build"]=json!(option_env!("CIRCLE_SHA1")); reply(user)},
         "/api/requests/slip"=>reply(orders::slip(db,&u,q(qv,"id"))?),
         "/api/online"=>{guard(&["admin"])?;require_global(&u)?;reply(orders::online(db)?)},
         "/api/search-history"=>reply(json!(rows(db,"SELECT id,filters,searched,pinned,uses FROM stock_searches WHERE owner=? AND searched>? ORDER BY pinned DESC,searched DESC,id DESC LIMIT 120",&[u["id"].clone(),json!(data::search_cutoff())])?)),
@@ -270,7 +270,11 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                 let pending=format!("confirmed_by IS NULL AND cancelled_by IS NULL AND deleted_by IS NULL AND {filter}");
                 let mut summary=one(db,&format!("SELECT COUNT(*) total,COALESCE(MAX(id),0) latest,owner_label FROM material_requests WHERE {pending}"),&args)?;
                 let since=q(qv,"since").parse::<i64>().unwrap_or(0).max(0);
-                summary["unread"]=json!(count(db,&format!("SELECT COUNT(*) n FROM material_requests WHERE {pending} AND id>{since}"),&args)?);
+                summary["unread"]=if q(qv,"tracked")=="1"{
+                    let mut params=args.clone();params.push(u["id"].clone());
+                    json!(count(db,&format!("SELECT COUNT(*) n FROM material_requests WHERE {pending} AND NOT EXISTS
+                        (SELECT 1 FROM request_seen x WHERE x.uid=? AND x.request_id=material_requests.id)"),&params)?)
+                }else{json!(count(db,&format!("SELECT COUNT(*) n FROM material_requests WHERE {pending} AND id>{since}"),&args)?)};
                 summary["requests"]=json!(rows(db,&format!("SELECT id,created,owner_label,material,qty,uom,bin FROM material_requests WHERE {pending} ORDER BY id DESC LIMIT 10"),&args)?);
                 return reply(summary)
             }
@@ -280,7 +284,10 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
         },
         "/api/storage"=>{
             guard(&["admin"])?;require_global(&u)?;
-            reply(json!({"database":s.db.to_string_lossy()}))
+            let backup=s.db.parent().and_then(|dir|std::fs::read_to_string(dir.join("last-backup.txt")).ok())
+                .and_then(|v|v.trim().parse::<i64>().ok()).filter(|t|*t>=621355968000000000)
+                .map(|t|(t-621355968000000000)/10000);
+            reply(json!({"database":s.db.to_string_lossy(),"backup_ms":backup}))
         },
         "/api/stock/photo-folder"=>{
             guard(&["admin","keeper"])?;
@@ -332,7 +339,7 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
         _=>Err(Error::new(404,"Không tìm thấy chức năng"))
     }
 }
-fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec<(String,String)>)->Result<Value>{
+fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,single:bool,events:&mut Vec<(String,String)>)->Result<Value>{
     let owner=text(user,"id");
     let scope=text(user,"scope");
     let id=body["id"].as_i64().unwrap_or(0);
@@ -356,8 +363,10 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
     }
     // A 3.7.3 transfer could be verified while still awaiting approval.
     let finish_pending = !confirmed && action==Some("confirm");
-    if keeper && verified && !finish_pending && action!=Some("delete") && in_scope(&text(&before,"bin"),&scope){
-        return Err(Error::new(409,"Kho đã xác nhận transfer. Chỉ có thể xóa kèm lý do."))
+    if verified && (keeper || before["owner"]==user["id"]) &&
+        (!keeper || in_scope(&text(&before,"bin"),&scope)) &&
+        !(keeper && (finish_pending || matches!(action,Some("delete"|"return"|"unlock_transfer")))){
+        return Err(Error::new(409,"Transfer đã chốt. Thủ kho cần mở khóa trước khi chỉnh sửa."))
     }
     let mut reason="";
     let mut receipt=None;
@@ -392,10 +401,19 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
                 }
                 receipt=Some((client_id,hash));
             }
+            // Check the live balance only after resolving retries, under the same write lock.
+            if single {
+                let current=one(tx,"SELECT SUM(qty) AS qty FROM stock WHERE material=? AND bin=? AND COALESCE(uom,'')=?",
+                    &[json!(material),json!(bin),json!(unit)])?;
+                let available=current["qty"].as_f64().ok_or_else(||Error::new(409,"Vật tư không còn tại Bin này."))?;
+                if qty>available && !(body["accept_over"]==true && body["balance"].as_f64()==Some(available)){
+                    return Err(Error(StatusCode::CONFLICT,json!({"error":"Số lượng vượt tồn hiện tại. Kiểm tra lại trước khi gửi.","available":available})))
+                }
+            }
             tx.execute("INSERT INTO material_requests(owner,owner_label,material,bin,uom,qty,created,request_type,note,descr)
                 SELECT ?,?,material,bin,COALESCE(uom,''),?,?,?,?,COALESCE(descr,'') FROM stock
                 WHERE material=? AND bin=? AND COALESCE(uom,'')=?
-                ORDER BY COALESCE(trim(descr),'')<>'' DESC,rowid LIMIT 1",
+                ORDER BY COALESCE(trim(descr),'')<>'' DESC,qty>0 DESC,gr DESC,rowid DESC LIMIT 1",
                 rusqlite::params![owner,requester_label(&text(user,"name"),&owner),qty,now(),kind,note,material,bin,unit])?
         },
         Some(action @ ("edit"|"delete"))=>{
@@ -444,6 +462,16 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
                     rusqlite::params![enabled,owner,now(),id])?
             }
         },
+        Some("unlock_transfer")=>{
+            if !keeper{return Err(Error::new(403,"Chỉ thủ kho được mở khóa Transfer."))}
+            if before.is_null() || !in_scope(&text(&before,"bin"),&scope){return Err(Error::new(404,"Không tìm thấy yêu cầu."))}
+            check_revision()?;
+            reason=body["reason"].as_str().map(str::trim)
+                .filter(|v|!v.is_empty() && v.chars().count()<=500 && !v.contains('\0'))
+                .ok_or_else(||Error::bad("Cần lý do mở khóa từ 1 đến 500 ký tự."))?;
+            tx.execute("UPDATE material_requests SET transfer_verified_by=NULL,transfer_verified_at=NULL
+                WHERE id=? AND transfer_verified_by IS NOT NULL AND cancelled_by IS NULL AND deleted_by IS NULL",[id])?
+        },
         Some(action @ ("confirm"|"cancel"|"return"|"verify_transfer"))=>{
             if text(user,"role")!="keeper"{return Err(Error::new(403,"Chỉ thủ kho được xử lý yêu cầu."))}
             let row=one(tx,"SELECT bin FROM material_requests WHERE id=?",&[json!(id)])?;
@@ -478,7 +506,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
     if before.is_null()&&s.push.is_some(){push::enqueue(tx,key,&bin)?;}
     let label=match action{
         Some("create")=>"Tạo",Some("edit")=>"Sửa",Some("delete")=>"Xóa",Some("cancel")=>"Hủy",
-        Some("confirm") if confirmed=>"Xác nhận lại",Some("confirm")=>"Xác nhận",Some("return")=>"Hoàn trả",Some("transfer_on")=>"Đã transfer",Some("verify_transfer")=>"Xác nhận transfer",Some("receive_loan")=>"Nhận luôn",_=>"Chưa transfer"
+        Some("confirm") if confirmed=>"Xác nhận lại",Some("confirm")=>"Xác nhận",Some("return")=>"Hoàn trả",Some("transfer_on")=>"Đã transfer",Some("unlock_transfer")=>"Mở khóa Transfer",Some("verify_transfer")=>"Xác nhận transfer",Some("receive_loan")=>"Nhận luôn",_=>"Chưa transfer"
     };
     let detail=|r:&Value|if r.is_null(){None}else{Some(json!({"qty":r["qty"],"type":r["request_type"],"note":r["note"],"transfer":r["transferred"],"verified_by":r["transfer_verified_by"],"status":request_status(r),"revision":r["revision"],"owner":r["owner_label"],"material":r["material"],"bin":r["bin"],"unit":r["uom"]}).to_string())};
     tx.execute("INSERT INTO request_events(request_id,actor,operation,at,previous,current,reason) VALUES(?,?,?,?,?,?,?)",
@@ -547,7 +575,7 @@ fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Inpu
         let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let user=accounts::session(&tx,token,&[],false)?;
         let mut events=Vec::new();
-        let mut apply=|body:&Value|apply_line(&tx,&user,s,body,&mut events);
+        let mut apply=|body:&Value|apply_line(&tx,&user,s,body,path=="/api/requests",&mut events);
         let result=match path {
             "/api/requests/cart"=>orders::create(&tx,&user,&i.json,&mut apply)?,
             "/api/requests/confirm-cart"=>orders::confirm(&tx,&user,&i.json,&mut apply)?,
@@ -556,6 +584,21 @@ fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Inpu
         tx.commit()?;
         for event in events {let _=s.changes.send(event);}
         return reply(result)
+    }
+    if method==Method::POST && path=="/api/requests/seen"{
+        let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let user=accounts::session(&tx,token,&["keeper"],false)?;
+        let ids=i.json["ids"].as_array().filter(|a|a.len()<=50).ok_or_else(||Error::bad("Danh sách phiếu không hợp lệ."))?;
+        let uid=text(&user,"id");
+        let (filter,params)=scope_sql(&text(&user,"scope"),"");
+        let sql=format!("INSERT OR IGNORE INTO request_seen(uid,request_id) SELECT ?,id FROM material_requests
+            WHERE id=? AND {filter} AND confirmed_by IS NULL AND cancelled_by IS NULL AND deleted_by IS NULL");
+        for id in ids {
+            let mut values=vec![json!(uid),id.clone()];values.extend(params.clone());
+            exec(&tx,&sql,&values)?;
+        }
+        tx.commit()?;
+        return reply(json!({"ok":true}))
     }
     if method==Method::POST && matches!(path,"/api/presence"|"/api/online/end"){
         return reply(orders::presence(&mut db,token,path,&i.json)?)

@@ -56,7 +56,7 @@ function clearSession(){
   ++folderCheck;
   ++storageCheck;
   $('data-settings').hidden=$('choose-data-folder').hidden=true;
-  $('db-location').textContent='';
+  $('db-location').textContent='';$('backup-status').textContent='';
   $('photo-settings').hidden=$('choose-photo-folder').hidden=true;
   $('folder-path').textContent='';
   message('folder-result');
@@ -195,8 +195,10 @@ function start(){
   $('stock-scroll').classList.toggle('with-prices',canViewPrices());
   $('db-prices').hidden=me.role!=='admin'||!!me.scope;
   const server=me.server_version||'cũ';
-  const mismatch=!!window.chrome?.webview&&desktopVersion!==server;
-  $('build-info').textContent='Máy chủ '+server+(window.chrome?.webview?' · Desktop '+(desktopVersion||'cũ'):'')+(mismatch?' · Khác phiên bản, hãy cập nhật cả Máy chính và máy trạm.':'');
+  const localBuild=window.inventoryDesktopBuild,serverBuild=me.server_build;
+  const mismatch=!!window.chrome?.webview&&(desktopVersion!==server||!!(localBuild&&serverBuild&&localBuild!==serverBuild));
+  const buildLabel=(version,commit)=>version+(commit?' ('+commit.slice(0,7)+')':'');
+  $('build-info').textContent='Máy chủ '+buildLabel(server,serverBuild)+(window.chrome?.webview?' · Desktop '+buildLabel(desktopVersion||'cũ',localBuild):'')+(mismatch?' · Khác phiên bản, hãy cập nhật cả Máy chính và máy trạm.':'');
   $('build-info').classList.toggle('mismatch',mismatch);
   $('history-mode').value='mine';
   $('history-access').hidden=!me.view_all_requests;
@@ -530,7 +532,9 @@ function stockColumns(){
 }
 const restoreWidths=stockColumns();
 let previousStockTop=0,scrollIntent=null;
-async function load(startAtBottom=false,focusRow=false){
+async function load(startAtBottom=false,focusRow=false,background=false){
+  const previousTop=background?stockScroller.scrollTop:0;
+  const previousRow=background?rows[Number($('rows').querySelector('.menu-target')?.dataset.index)]:null;
   if(!me)return;
   clearTimeout(timer);
   invalidateStock();
@@ -540,7 +544,7 @@ async function load(startAtBottom=false,focusRow=false){
     const q=query();q.set('page',page);q.set('view','lookup');
     const d=longStockQuery(q)?await send('/api/stock',Object.fromEntries(q)):await api('/api/stock?'+q);
     if(seq!==requestId)return;
-    if(me.material_requests) recordSearch(q);
+    if(me.material_requests&&!background) recordSearch(q);
     closeMaterialMenu();rows=d.rows;page=d.page;pages=d.pages;
     $('rows').innerHTML=rows.map((r,i)=>{
       const level=stockLevel(r);
@@ -555,8 +559,9 @@ async function load(startAtBottom=false,focusRow=false){
         '<td class="planning-col num">'+optionalQty(r.min_lot_size)+'</td>'+
         '<td class="machine-cell">'+machineCell(r,i)+'</td>'+
         (canViewPrices()?'<td class="num stock-price">'+optionalQty(r.unit_price)+'</td>':'')+'</tr>';
-    }).join('')||empty(canViewPrices()?7:6,'Không có vật tư khớp bộ lọc.');
-    if(rows.length)selectStockRow(startAtBottom?$('rows').lastElementChild:$('rows').firstElementChild);
+    }).join('')||empty(canViewPrices()?11:10,'Không có vật tư khớp bộ lọc.');
+    const retained=previousRow?rows.findIndex(r=>r.material===previousRow.material&&r.bin===previousRow.bin&&r.uom===previousRow.uom):-1;
+    if(rows.length)selectStockRow(retained>=0?$('rows').children[retained]:startAtBottom?$('rows').lastElementChild:$('rows').firstElementChild);
     else clearItem();
     $('pg').textContent=num(page)+' / '+num(pages);$('jump').max=pages;$('jump').value='';
     $('first').disabled=$('prev').disabled=page<=1;$('next').disabled=$('last-page').disabled=page>=pages;
@@ -566,11 +571,11 @@ async function load(startAtBottom=false,focusRow=false){
     $('last').innerHTML='<span class="status-dot"></span>'+(d.last.at?'Cập nhật hệ thống gần nhất: '+esc(stamp(d.last.at))+' (giờ Việt Nam)':'Chưa có lịch sử nhập LX02. Liên hệ thủ kho để cập nhật.');
     message('stock-msg');refreshExports(true);ops.stock(d);
     // Restore the correct edge after the busy message and pagination have resized the table.
-    stockScroller.scrollTop=startAtBottom?stockScroller.scrollHeight:0;
+    stockScroller.scrollTop=startAtBottom?stockScroller.scrollHeight:previousTop;
     previousStockTop=stockScroller.scrollTop;
   }catch(err){
     if(seq!==requestId)return;
-    clearItem();message('stock-msg',err.message);$('rows').innerHTML=empty(canViewPrices()?7:6,'Không thể tải kết quả. Hãy thử làm mới.');rows=[];$('matches').textContent='';$('range').textContent='';
+    clearItem();message('stock-msg',err.message);$('rows').innerHTML=empty(canViewPrices()?11:10,'Không thể tải kết quả. Hãy thử làm mới.');rows=[];$('matches').textContent='';$('range').textContent='';
   }finally{
     if(seq===requestId){
       scrollIntent=null;
@@ -734,7 +739,7 @@ function bindImport(prefix,fileId,url,source){
       if(source==='prices'&&result.added==null){
         message(msgId,'Đã lưu phiên #'+num(result.batch)+' · '+num(result.rows)+' dòng giá',true);
       }else message(msgId,'Đã lưu phiên #'+num(result.batch)+' · '+num(result.added)+' mới · '+num(result.updated)+' cập nhật · '+num(result.unchanged)+' không đổi'+(result.zeroed!=null?' · '+num(result.zeroed)+' về 0':'')+(result.errorCount?' · Bỏ qua '+num(result.errorCount)+' dòng lỗi':''),true);
-      $(errorsId).innerHTML=(result.warnings||[]).map(w=>'<p class="muted">'+esc(w)+'</p>').join('')
+      $(errorsId).innerHTML=(result.sheet?'<p class="muted">Đã đọc · '+esc(result.sheet)+'</p>':'')+(result.warnings||[]).map(w=>'<p class="muted">'+esc(w)+'</p>').join('')
         +(result.errors?.length?'<details><summary>Xem các dòng lỗi được ghi nhận (tối đa 30)</summary>'+errorRows({details:result})+'</details>':'');
       if(source==='stock')page=1;
       refreshImport();
@@ -875,6 +880,7 @@ function renderUsers(){
   const list=users.filter(u=>matches('status',state(u))&&matches('role',u.role)
     &&matches('prices',prices(u)?'yes':'no')&&matches('scope',u.scope?'limited':'all')&&matches('history',u.view_all_requests?'all':'own')
     &&(!keyword||[u.id,u.name,u.title,u.scope||'Toàn kho'].some(v=>historyFold(String(v??'')).includes(keyword))));
+  $('pending-password').textContent='Chờ đổi mật khẩu · '+num(users.filter(u=>state(u)==='pending').length);
   $('user-count').textContent=num(list.length)+' / '+num(users.length)+' tài khoản';
   $('history-filter').hidden=!me?.material_requests;
   $('u-body').innerHTML=list.map(u=>{
@@ -889,6 +895,7 @@ function renderUsers(){
 async function loadUsers(){
   try{const uid=me?.id;const d=await api('/api/users');if(me?.id!==uid||me?.role!=='admin')return;users=d;renderUsers();}catch(e){message('u-msg',e.message);}
 }
+$('pending-password').onclick=()=>{$('user-filters').reset();$('user-status').value='pending';renderUsers();};
 $('user-filters').oninput=renderUsers;
 $('user-filters').onsubmit=e=>{e.preventDefault();renderUsers();};
 $('user-clear').onclick=()=>{$('user-filters').reset();renderUsers();};
@@ -1011,7 +1018,7 @@ $('user-form').onsubmit=e=>{e.preventDefault();busy($('u-save'),async()=>{
     const result=await send(editingUser?'/api/users/'+encodeURIComponent(editingUser.id):'/api/users',b,editingUser?'PUT':'POST');
     if(me!==actor)return;
     $('user-dialog').close();showIssued(result);message('u-msg','Đã lưu tài khoản.',true);await loadUsers();
-    if(editingUser?.id===me?.id){me=await api('/api/me');renderHeaderAccount(me);$('scope-label').textContent=me.scope?'Phạm vi được cấp: '+me.scope:'Phạm vi được cấp: Toàn kho';}
+    if(editingUser?.id===me?.id){const updated=await api('/api/me');if(me!==actor)return;Object.assign(me,updated);renderHeaderAccount(me);$('scope-label').textContent=me.scope?'Phạm vi được cấp: '+me.scope:'Phạm vi được cấp: Toàn kho';}
   }catch(err){message('u-dialog-msg',err.message);}
 });};
 $('reset-form').onsubmit=e=>{e.preventDefault();busy($('reset-go'),async()=>{
@@ -1029,7 +1036,7 @@ $('us-go').onclick=()=>busy($('us-go'),async()=>{
     showIssued(d);message('us-msg','Tạo mới '+d.created+' · cập nhật '+d.updated+' · lỗi '+d.errorCount+' dòng.',d.errorCount===0);
     $('us-rep').innerHTML=d.errors.length?'<ul class="error-list">'+d.errors.map(x=>'<li>Dòng '+esc(x.line)+': '+esc(x.msg)+'</li>').join('')+'</ul>':'';
     $('us-f').value='';await loadUsers();
-    me=await api('/api/me');renderHeaderAccount(me);$('scope-label').textContent=me.scope?'Phạm vi được cấp: '+me.scope:'Phạm vi được cấp: Toàn kho';
+    const updated=await api('/api/me');if(me!==actor)return;Object.assign(me,updated);renderHeaderAccount(me);$('scope-label').textContent=me.scope?'Phạm vi được cấp: '+me.scope:'Phạm vi được cấp: Toàn kho';
   }catch(err){message('us-msg',err.message);}
 });
 function machineCell(r,i){
@@ -1137,12 +1144,13 @@ async function refreshStorage(){
   const local=canMoveStorage();
   $('choose-data-folder').hidden=!local;
   $('choose-data-folder').disabled=true;
-  $('db-location').textContent='Đang kiểm tra…';
+  $('db-location').textContent='Đang kiểm tra…';$('backup-status').textContent='';
   $('data-help').textContent=local?'Chọn thư mục trống trên ổ cục bộ, ví dụ D:\\KhoVatTu. Ứng dụng tạm dừng máy chủ để sao lưu, kiểm tra và chuyển kho gồm cả thư mục SaoLuu. Kho cũ được giữ lại. ProgramData lưu đường dẫn chung cho các tài khoản Windows.':'Chỉ quản trị toàn kho trên ứng dụng Desktop máy chính được chuyển dữ liệu.';
   try{
     const info=await api('/api/storage');
     if(version!==storageCheck||me!==user)return;
     $('db-location').textContent=info.database;
+    $('backup-status').textContent=info.backup_ms?'Sao lưu tự động thành công gần nhất · '+stamp(info.backup_ms):'Chưa ghi nhận bản sao lưu tự động trên máy chính.';
     $('choose-data-folder').disabled=!local;
   }catch(err){if(version===storageCheck&&me===user)$('db-location').textContent=err.message;}
 }
@@ -1228,10 +1236,24 @@ const menu=$('material-menu'), notice=$('request-notice');
 let selected=null, editing=null, latestPending=null, audioContext=null, pollTimer=null;
 const versions={requests:0,inbox:0};
 const requestMarkup=new WeakMap();
+let seenPage='';
+async function recordSeenPage(list,user){
+  if(!user.tracked_inbox||user.role!=='keeper'||tabId!=='inbox'||document.hidden||document.querySelector('dialog[open]'))return;
+  const ids=list.filter(r=>requestState(r)==='pending').map(r=>r.id);
+  const key=ids.join(',');
+  if(!key||key===seenPage)return;
+  seenPage=key;
+  try{
+    await send('/api/requests/seen',{ids});
+    if(user===me&&key===seenPage)window.checkWarehouseInbox?.();
+  }catch(err){
+    if(user===me&&key===seenPage){seenPage='';message('request-action-message',err.message);}
+  }
+}
 let requestStream,refreshTimer;
 const requestPages={inbox:1,requests:1};
 function resetRequests(){
-  window.checkWarehouseInbox=null;
+  seenPage='';window.checkWarehouseInbox=null;
   window.chrome?.webview?.postMessage('end-inbox');
   requestStream?.close();requestStream=null;clearTimeout(refreshTimer);
   ++logVersion;clearTimeout(logTimer);logForm.reset();setLogMode(false);
@@ -1239,7 +1261,7 @@ function resetRequests(){
   $('user-filters').reset();$('user-count').textContent='';$('request-log').hidden=true;
   for(const tab of Object.keys(requestPages)){requestPages[tab]=1;$(tab+'-pages').hidden=true;}
   pushSettings=null;renderPushStatus(false);message('push-message');
-  $('request-count').textContent='';message('request-action-message');
+  $('inbox-summary').textContent='';$('request-count').textContent='';message('request-action-message');
   for(const key of requestFilterKeys)$('history-'+key).value='';
   $('history-count').textContent='';
   setHistoryExport(null);
@@ -1321,9 +1343,11 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
     if(ops.add(row,qty,$('request-type').value,$('request-note').value))$('quantity-dialog').close();
   };
   $('quantity-save').removeAttribute('aria-busy');
-  const labels={receive_loan:'Nhận luôn · Kết thúc mượn',verify_transfer:'Xác nhận transfer',edit:'Lưu thay đổi',delete:'Xóa yêu cầu',cancel:'Hủy yêu cầu',confirm:row.confirmed_by?'Xác nhận lại':'Xác nhận',return:'Xác nhận hoàn trả',transfer_on:'Đã transfer',transfer_off:'Chưa transfer'};
+  const labels={unlock_transfer:'Mở khóa Transfer',receive_loan:'Nhận luôn · Kết thúc mượn',verify_transfer:'Xác nhận transfer',edit:'Lưu thay đổi',delete:'Xóa yêu cầu',cancel:'Hủy yêu cầu',confirm:row.confirmed_by?'Xác nhận lại':'Xác nhận',return:'Xác nhận hoàn trả',transfer_on:'Đã transfer',transfer_off:'Chưa transfer'};
   $('keeper-reason').hidden=!managed;
-  const deleting=operation==='delete';
+  const unlocking=operation==='unlock_transfer',deleting=operation==='delete'||unlocking;
+  document.querySelector('label[for=delete-reason]').textContent=unlocking?'Lý do mở khóa (bắt buộc)':'Lý do xóa (bắt buộc)';
+  $('delete-reason').placeholder=unlocking?'Lý do được lưu trong nhật ký yêu cầu.':'Người yêu cầu sẽ thấy nội dung này trong lịch sử.';
   $('delete-fields').hidden=!deleting;
   $('delete-reason').value='';
   $('delete-reason').disabled=!deleting;
@@ -1339,7 +1363,8 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
     row.note?'Ghi chú gốc · '+row.note:'',
     operation==='receive_loan'?'Vật tư sẽ chuyển sang đã nhận và không còn trong danh sách đang mượn.':'',
     operation==='transfer_on'||operation==='transfer_off'?'Chỉ cập nhật trạng thái trên phiếu. Giao dịch SAP không thay đổi.':'',
-    operation==='verify_transfer'?'Sau khi xác nhận transfer, thủ kho chỉ có thể xóa yêu cầu kèm lý do.':'',
+    operation==='verify_transfer'?'Sau khi chốt, vẫn có thể nhận trả. Muốn sửa Transfer, thủ kho phải mở khóa và ghi lý do.':'',
+    operation==='unlock_transfer'?'Giữ trạng thái Đã transfer và bỏ xác nhận của kho. Sau khi sửa cần xác nhận lại.':'',
     operation==='delete'?'Lịch sử sẽ hiển thị trạng thái Đã xóa và lý do bạn nhập.':'',
     row.transferred&&['cancel','edit','delete'].includes(operation)?'Thay đổi này không tự điều chỉnh giao dịch SAP.':''
   ].filter(Boolean).join('\n'):'';
@@ -1375,16 +1400,25 @@ $('quantity-form').onsubmit=async e=>{
   const draft=editing,button=$('quantity-save'),dialog=$('quantity-dialog');
   if(!draft||button.disabled||!dialog.open)return;
   const {row,isEdit,operation,clientId}=draft;
-  const reason=operation==='delete'?$('delete-reason').value.trim():undefined;
-  if(reason==='')return message('quantity-error','Vui lòng nhập lý do xóa.');
+  const reason=['delete','unlock_transfer'].includes(operation)?$('delete-reason').value.trim():undefined;
+  if(reason==='')return message('quantity-error','Vui lòng nhập lý do.');
   if(!isEdit&&(stockScroller.hasAttribute('aria-busy')||!rows.includes(row)))
     return message('quantity-error','Kết quả đã thay đổi. Hãy chọn lại vật tư.');
   const qty=$('request-qty').valueAsNumber;
   if(!(qty>0))return message('quantity-error','Số lượng phải lớn hơn 0.');
   button.disabled=true;button.setAttribute('aria-busy','true');
   try{
-    const result=await send('/api/requests',{action:operation,reason,client_id:clientId,revision:isEdit?row.revision:undefined,id:isEdit?row.id:undefined,
-      material:row.material,bin:row.bin,uom:row.uom||'',qty,request_type:$('request-type').value,note:$('request-note').value});
+    const payload={action:operation,reason,client_id:clientId,revision:isEdit?row.revision:undefined,id:isEdit?row.id:undefined,
+      material:row.material,bin:row.bin,uom:row.uom||'',qty,request_type:$('request-type').value,note:$('request-note').value};
+    let result;
+    try{result=await send('/api/requests',payload);}
+    catch(error){
+      const balance=error.details?.available;
+      if(isEdit||error.status!==409||!Number.isFinite(balance)||editing!==draft||!dialog.open)throw error;
+      row.bin_qty=balance;$('quantity-stock').textContent=num(balance);updateStockWarning();
+      if(!confirm('Bin '+row.bin+' hiện còn '+num(balance)+' '+row.uom+'. Vẫn gửi yêu cầu '+num(qty)+' '+row.uom+' để thủ kho kiểm tra?'))return;
+      result=await send('/api/requests',{...payload,accept_over:true,balance});
+    }
     if(editing!==draft)return;
     dialog.close();
     if(tabId==='requests'||tabId==='inbox')refreshRequests(tabId);
@@ -1432,6 +1466,7 @@ function requestState(row){
   return row.deleted_by?'deleted':row.cancelled_by?'cancelled':row.returned_by?'returned':row.confirmed_by?(row.request_type==='loan'?'loaned':'confirmed'):'pending';
 }
 const requestActionIcons={
+  unlock_transfer:'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0"/>',
   delete:'<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',
   confirm:'<path d="m5 12 4 4L19 6"/>',
   edit:'<path d="m14 6 4 4M4 20l4-.8L20 7l-4-4L4.8 15z"/>',
@@ -1455,10 +1490,13 @@ function requestTable(list,inbox){
   const lines=list.map(r=>{
     const loan=r.request_type==='loan',state=requestState(r),transferred=r.transferred===1;
     const pending=state==='pending',locked=state==='cancelled'||(pending&&transferred),readOnly=all||state==='deleted'||(inbox&&me.role==='admin');
-    const keeperLocked=!!r.transfer_verified_by&&me.role==='keeper';
+    const keeperLocked=!!r.transfer_verified_by;
     const actions=readOnly?'Chỉ xem':keeperLocked
       ? '<div class="request-row-actions">'+(pending&&inbox?requestActionButton('confirm','Xác nhận',false,'Duyệt yêu cầu cũ đã transfer'):'')+
-        requestActionButton('delete','Xóa',false,'Xóa kèm lý do')+'</div>'
+        (inbox&&me.role==='keeper'?
+          (state==='loaned'?requestActionButton('return','Đã hoàn trả',false):'')+
+          requestActionButton('unlock_transfer','Mở khóa Transfer',false,'Cần lý do mở khóa')+
+          requestActionButton('delete','Xóa',false,'Xóa kèm lý do'):'Đã chốt Transfer')+'</div>'
       : inbox
       ? '<div class="request-row-actions">'+(state==='loaned'
         ? requestActionButton('return','Đã hoàn trả',false)
@@ -1517,7 +1555,7 @@ async function refreshRequests(tab){
     const list=data.rows;
     if(user!==me||seq!==versions[tab])return;
     ops.updateSlip(list);
-    if(inbox&&user.role==='keeper'&&tabId==='inbox'&&!document.hidden&&!query&&data.page===1&&list.length){
+    if(inbox&&!user.tracked_inbox&&user.role==='keeper'&&tabId==='inbox'&&!document.hidden&&!query&&data.page===1&&list.length){
       const seen=Math.max(lastSeen(),list[0].id);
       try{localStorage.setItem('lx02-seen-'+user.id,String(seen));}catch{}
       $('unread-count').hidden=true;
@@ -1534,9 +1572,10 @@ async function refreshRequests(tab){
     if(!inbox)setHistoryExport(data.total?query:null);
     const markup=requestTable(list,inbox)+(list.length?'':'<p class="request-empty">Chưa có yêu cầu phù hợp.</p>');
     const key=JSON.stringify(list.map(r=>[r.id,r.revision]))+markup;
-    if(key===requestMarkup.get(container))return;
+    if(key===requestMarkup.get(container)){if(inbox)recordSeenPage(list,user);return;}
     requestMarkup.set(container,key);
     container.innerHTML=markup;
+    if(inbox)recordSeenPage(list,user);
     const findRow=control=>list.find(r=>r.id===Number(control.closest('tr').dataset.id));
     container.onclick=e=>{
       const button=e.target.closest('button[data-op]');if(!button)return;
@@ -1673,12 +1712,13 @@ function startRequestUpdates(){
     if(user.role!=='keeper')return;
     try{
       const ticket=++sequence;
-      const {latest,total,unread,requests=[]}=await api('/api/requests/inbox?summary=1&since='+lastSeen());
+      const {latest,total,unread,requests=[]}=await api('/api/requests/inbox?summary=1&'+(user.tracked_inbox?'tracked=1':'since='+lastSeen()));
       if(user!==me||ticket<applied||window.checkWarehouseInbox!==update)return;
       applied=ticket;
-      $('unread-count').hidden=!unread||latest<=lastSeen();
+      $('unread-count').hidden=!unread||(!user.tracked_inbox&&latest<=lastSeen());
       $('unread-count').textContent=String(unread||0);
-      $('unread-count').title='Yêu cầu chờ chưa xem';
+      $('unread-count').title=unread+' chưa xem · '+total+' đang chờ';
+      $('inbox-summary').textContent=total+' đang chờ · '+unread+' chưa xem';
       const fresh=latestPending!==null&&latest>latestPending;
       latestPending=Math.max(latestPending??0,latest);
       const items=requests.map(r=>[

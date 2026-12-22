@@ -6,7 +6,7 @@ jobs:
       image: windows-server-2022-gui:current
       shell: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
     resource_class: windows.medium
-    working_directory: 'C:\bnt383'
+    working_directory: 'C:\bnt390'
     environment:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
@@ -15,19 +15,19 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Test direct server port 3000, LAN status, browser login, desktop TLS, recovery, Excel and package Desktop 3.8.3
+          name: Test direct server port 3000, LAN status, browser login, desktop TLS, recovery, Excel and package Desktop 3.9.0
           no_output_timeout: 25m
           command: |
             $ErrorActionPreference = 'Stop'
             & .\.circleci\build.ps1
       - store_artifacts:
           path: release
-          destination: V3.8.3-Windows-x64
+          destination: V3.9.0-Windows-x64
 
 workflows:
-  desktop-383:
+  desktop-390:
     jobs:
       - windows-x64:
           filters:
             branches:
-              only: main
+              only: [main, codex/v3.9.0]

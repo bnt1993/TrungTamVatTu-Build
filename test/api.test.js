@@ -483,13 +483,12 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await action(keeper,'edit'),200);
     assert.equal(status(await viewer.request('/api/requests'),200)[0].qty,4);
     request.revision++;
-    const transfer=action=>post(viewer,'/api/requests',{reason:'Đã đối chiếu thực tế',action,id:request.id,revision:request.revision});
-    status(await transfer('transfer_on'),200);
+    status(await action(keeper,'transfer_on'),200);
     request.revision++;
     status(await action(viewer,'delete'),409);
     status(await action(keeper,'edit'),409);
     status(await action(keeper,'cancel'),409);
-    status(await transfer('transfer_off'),200);
+    status(await action(keeper,'transfer_off'),200);
     request.revision++;
     status(await action(keeper,'delete'),200);
     const log=status(await admin.request('/api/request-events?id='+request.id),200);
@@ -517,6 +516,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await action(viewer,'edit'),409);
     status(await action(keeper,'confirm'),409);
     status(await action(keeper,'delete'),409);
+    status(await action(keeper,'transfer_on'),409);
   });
   await t.test('V3.6 · chủ phiếu đặt transfer, kho xác nhận riêng, nhận luôn và quyền đọc',async()=>{
     const route='/api/requests';
@@ -531,12 +531,19 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     await act(keeper,'confirm');
     await act(viewer,'edit',409);
     await act(scoped,'edit',409);
-    await act(keeper,'transfer_on',403);
+    await act(keeper,'receive_loan',403);
+    await act(keeper,'transfer_on');
+    const [marked]=status(await keeper.request(route+'/list?id='+row.id),200);
+    assert.equal(marked.transfer_changed_by,'keeper');
+    assert.equal(marked.transfer_verified_by,null);
+    assert.equal(marked.transferred,1);
+    await act(scoped,'transfer_off',404);
+    await act(keeper,'transfer_off');
     await act(viewer,'transfer_on');
     await act(viewer,'verify_transfer',403);
     await act(scoped,'verify_transfer',404);
     await act(keeper,'verify_transfer');
-    for(const op of ['edit','confirm','return','verify_transfer'])await act(keeper,op,409);
+    for(const op of ['edit','confirm','return','verify_transfer','transfer_off'])await act(keeper,op,409);
     await act(keeper,'cancel',409);
     await act(viewer,'receive_loan');
     const [owned]=status(await viewer.request(route),200);
@@ -764,6 +771,9 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const matches=status(await admin.request('/api/requests/list?page=1&search='+encodeURIComponent('DÙNG THỬ MÁY')),200);
     assert.equal(matches.rows[0].id,loan.id);
     assert.equal(matches.rows[0].owner_label,'viewer');
+    assert.equal(matches.rows[0].descr,'Test material');
+    const named=status(await keeper.request('/api/requests/list?page=1&search=test%20material&id='+loan.id),200);
+    assert.equal(named.rows[0].id,loan.id);
     status(await viewer.request('/api/requests/list?page=1'),403);
     const op=(client,action,fields={})=>post(client,'/api/requests',{reason:'Đã đối chiếu thực tế',id:loan.id,revision:loan.revision,action,...fields});
     status(await op(keeper,'return'),409);
@@ -777,9 +787,9 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.equal(filtered[0].note,'Trả vào thứ Hai');
     assert.equal(filtered[0].qty,3);
     assert.equal(filtered[0].transferred,0);
-    status(await op(keeper,'transfer_on'),403);
+    assert.equal(filtered[0].descr,'Test material');
     status(await op(admin,'transfer_on'),403);
-    status(await op(scoped,'transfer_on'),403);
+    status(await op(scoped,'transfer_on'),404);
     status(await op(viewer,'transfer_on'),200);loan.revision++;
     const [transferred]=status(await keeper.request('/api/requests/list?type=loan&transfer=done'),200);
     assert.equal(transferred.id,loan.id);
@@ -798,6 +808,8 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.equal(exported['Trạng thái'],'Đã hoàn trả');
     assert.equal(exported['Ghi chú'],'Trả vào thứ Hai');
     assert.equal(exported['Transfer'],'Đã transfer');
+    assert.equal(exported['Tên vật tư'],'Test material');
+    assert.deepEqual(Object.keys(exported).slice(4,7),['Mã SAP','Tên vật tư','Bin']);
     status(await op(viewer,'transfer_off'),200);
     assert.deepEqual(status(await keeper.request('/api/requests/list?type=loan&transfer=done'),200),[]);
     assert.equal(status(await keeper.request('/api/requests/list?type=loan&transfer=pending'),200)[0].id,loan.id);

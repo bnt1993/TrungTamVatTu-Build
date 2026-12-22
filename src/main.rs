@@ -157,7 +157,7 @@ fn requester_label_keeps_id(){
     assert_eq!(requester_label("viewer","viewer"),"viewer");
 }
 fn index_request(db:&Connection,row:&Value)->Result<()>{
-    let key=["id","owner","owner_label","material","bin","uom","note","delete_reason"].map(|k|text(row,k)).join(" ").to_lowercase();
+    let key=["id","owner","owner_label","material","descr","bin","uom","note","delete_reason"].map(|k|text(row,k)).join(" ").to_lowercase();
     db.execute("UPDATE material_requests SET search_text=? WHERE id=?",rusqlite::params![key,n(row,"id")])?;
     Ok(())
 }
@@ -245,7 +245,7 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
             if list.len()>limit{return Err(Error::new(413,format!("Vượt {limit} phiếu. Hãy lọc theo ngày hoặc xem từng trang.")))}
             if export{
                 let name=if managed{"yeu-cau-vat-tu"}else if all{"lich-su-yeu-cau-tat-ca"}else{"lich-su-yeu-cau-cua-toi"};
-                let values=list.iter().map(|r|vec![
+                let mut values=list.iter().map(|r|vec![
                     json!(shift_label(&text(r,"created"))),r["id"].clone(),r["created"].clone(),r["owner_label"].clone(),r["material"].clone(),
                     r["bin"].clone(),r["qty"].clone(),r["uom"].clone(),json!(request_status(r)),
                     json!(if r["request_type"]=="loan"{"Mượn"}else{"Nhận"}),r["note"].clone(),
@@ -254,7 +254,12 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                     r["transfer_changed_by"].clone(),r["transfer_changed_at"].clone(),r["transfer_verified_by"].clone(),r["transfer_verified_at"].clone(),
                     r["delete_reason"].clone(),r["deleted_by"].clone(),r["deleted_at"].clone(),
                 ]).collect::<Vec<_>>();
-                return xlsx(name,&["Ca","ID","Ngày tạo (UTC)","Người yêu cầu","Mã SAP","Bin","Số lượng","ĐVT","Trạng thái","Loại yêu cầu","Ghi chú","Người nhận trả","Hoàn trả (UTC)","Transfer","Người cập nhật transfer","Cập nhật transfer (UTC)","Xác nhận transfer bởi","Ngày xác nhận transfer (UTC)","Lý do xóa","Người xóa","Ngày xóa (UTC)"],&values,"Yêu cầu")
+                let mut headers=vec!["Ca","ID","Ngày tạo (UTC)","Người yêu cầu","Mã SAP","Bin","Số lượng","ĐVT","Trạng thái","Loại yêu cầu","Ghi chú","Người nhận trả","Hoàn trả (UTC)","Transfer","Người cập nhật transfer","Cập nhật transfer (UTC)","Xác nhận transfer bởi","Ngày xác nhận transfer (UTC)","Lý do xóa","Người xóa","Ngày xóa (UTC)"];
+                if managed {
+                    headers.insert(5,"Tên vật tư");
+                    for (line,r) in values.iter_mut().zip(&list){line.insert(5,r["descr"].clone());}
+                }
+                return xlsx(name,&headers,&values,"Yêu cầu")
             }
             reply(json!(list))
         },
@@ -387,7 +392,10 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
                 }
                 receipt=Some((client_id,hash));
             }
-            tx.execute("INSERT INTO material_requests(owner,owner_label,material,bin,uom,qty,created,request_type,note) SELECT ?,?,material,bin,COALESCE(uom,''),?,?,?,? FROM stock WHERE material=? AND bin=? AND COALESCE(uom,'')=? LIMIT 1",
+            tx.execute("INSERT INTO material_requests(owner,owner_label,material,bin,uom,qty,created,request_type,note,descr)
+                SELECT ?,?,material,bin,COALESCE(uom,''),?,?,?,?,COALESCE(descr,'') FROM stock
+                WHERE material=? AND bin=? AND COALESCE(uom,'')=?
+                ORDER BY COALESCE(trim(descr),'')<>'' DESC,rowid LIMIT 1",
                 rusqlite::params![owner,requester_label(&text(user,"name"),&owner),qty,now(),kind,note,material,bin,unit])?
         },
         Some(action @ ("edit"|"delete"))=>{
@@ -399,7 +407,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
             }
             check_revision()?;
             if !verified && !confirmed && n(&before,"transferred")==1{return Err(Error::new(409,"Hãy hoàn tác transfer trước khi sửa hoặc xóa."))}
-            if !verified && n(&before,"transferred")==1 && action=="delete"{return Err(Error::new(409,"Chủ phiếu cần hoàn tác transfer trước khi xóa."))}
+            if !verified && n(&before,"transferred")==1 && action=="delete"{return Err(Error::new(409,"Hãy hoàn tác transfer trước khi xóa."))}
             if action=="edit" {
                 let (kind,note)=request_fields(body)?;
                 if !before["returned_by"].is_null() && kind==Some("receive"){
@@ -418,7 +426,13 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
             }
         },
         Some(action @ ("transfer_on"|"transfer_off"|"receive_loan"))=>{
-            if text(&before,"owner")!=owner{return Err(Error::new(403,"Chỉ chủ phiếu được thực hiện thao tác này."))}
+            if keeper && action!="receive_loan" {
+                if before.is_null() || !in_scope(&text(&before,"bin"),&scope){
+                    return Err(Error::new(404,"Không tìm thấy yêu cầu."))
+                }
+            }else if text(&before,"owner")!=owner{
+                return Err(Error::new(403,"Chỉ chủ phiếu được thực hiện thao tác này."))
+            }
             check_revision()?;
             if action=="receive_loan"{
                 tx.execute("UPDATE material_requests SET request_type='receive',transfer_verified_by=NULL,transfer_verified_at=NULL
@@ -436,7 +450,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
             if row.is_null() || !in_scope(&text(&row,"bin"),&scope){return Err(Error::new(404,"Không tìm thấy yêu cầu."))}
             check_revision()?;
             if action=="verify_transfer" && !confirmed{return Err(Error::new(409,"Hãy xác nhận yêu cầu trước khi xác nhận transfer."))}
-            if action=="cancel" && n(&before,"transferred")==1{return Err(Error::new(409,"Chủ phiếu cần hoàn tác transfer trước khi hủy."))}
+            if action=="cancel" && n(&before,"transferred")==1{return Err(Error::new(409,"Hãy hoàn tác transfer trước khi hủy."))}
             let sql=match action{
                 "confirm"=>"UPDATE material_requests SET confirmed_by=?,confirmed_at=? WHERE id=? AND cancelled_by IS NULL",
                 "cancel"=>"UPDATE material_requests SET cancelled_by=?,cancelled_at=? WHERE id=? AND cancelled_by IS NULL",

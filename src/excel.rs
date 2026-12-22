@@ -267,7 +267,7 @@ pub fn parse_rows(buf:&[u8],kind:&str,scope:&str,skip_invalid:bool)->Result<Pars
 }
 pub fn excel(headers:&[&str],rows:&[Vec<Value>],sheet:&str)->Result<Vec<u8>>{
     let mut book=rust_xlsxwriter::Workbook::new();let ws=book.add_worksheet();ws.set_name(sheet)?;let header=rust_xlsxwriter::Format::new().set_bold().set_background_color(0xE2E8F0);
-    for(c,h)in headers.iter().enumerate(){ws.write_string_with_format(0,c as u16,*h,&header)?;ws.set_column_width(c as u16,if c==7{44.}else{20.})?;}
+    for(c,h)in headers.iter().enumerate(){ws.write_string_with_format(0,c as u16,*h,&header)?;ws.set_column_width(c as u16,if c==7 || (sheet=="Yêu cầu" && *h=="Tên vật tư"){44.}else{20.})?;}
     for(r,row)in rows.iter().enumerate(){for(c,v)in row.iter().enumerate(){if let Some(n)=v.as_f64(){ws.write_number((r+1)as u32,c as u16,n)?;}else if !v.is_null(){ws.write_string((r+1)as u32,c as u16,val(v).chars().take(32767).collect::<String>())?;}}}
     if !headers.is_empty(){ws.autofilter(0,0,rows.len() as u32,(headers.len()-1) as u16)?;}Ok(book.save_to_buffer()?)
 }

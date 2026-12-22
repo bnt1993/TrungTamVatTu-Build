@@ -75,6 +75,8 @@ Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-377.md) trư�
 
 ## Thay đổi trong V3.7.4
 
+- Trong **Yêu cầu**, cột **Tên vật tư** nằm sau **Mã SAP**, kể cả khi xuất Excel. Tên được lưu theo mã SAP, Bin và đơn vị khi tạo phiếu. Phiếu cũ lấy tên từ tồn kho khi nâng cấp. Dấu — cho biết chưa có tên.
+- Thủ kho có thể chọn **Đã transfer** hoặc **Chưa transfer** trong phạm vi Bin được cấp. Chủ phiếu vẫn có thể cập nhật ở lịch sử cá nhân. Thay đổi trạng thái trên phiếu không thực hiện giao dịch SAP.
 - Thủ kho duyệt yêu cầu trước khi xác nhận transfer. Với phiếu V3.7.3 còn chờ dù transfer đã xác nhận, mở hộp thư hoặc phiếu QR, đối chiếu thực tế rồi bấm **Xác nhận**. Lịch sử transfer được giữ lại.
 - Cảnh báo trên phiếu và giỏ dùng tổng tồn các lô trùng mã SAP, Bin và đơn vị. Dòng tra cứu vẫn hiển thị lượng của từng lô. Khi gửi vượt tồn, máy chủ kiểm tra lại số dư người dùng đã xem.
 - Nếu gửi lại giỏ đã bị xóa một phần hoặc toàn bộ, hệ thống báo rõ số dòng đã xóa. Hãy đối chiếu lịch sử theo mã G trước khi lập giỏ mới. Mã QR của giỏ vẫn mở được sau khi người lập xóa dòng đầu nếu còn dòng được phép xem.

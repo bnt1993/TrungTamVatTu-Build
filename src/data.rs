@@ -35,6 +35,7 @@ pub fn init(path:&Path)->Result<()>{
     let mut db=connect(path)?;db.pragma_update(None,"journal_mode","WAL")?;db.execute_batch(include_str!("schema.sql"))?;
     for(t,c,d)in [("stock_searches","pinned","INTEGER NOT NULL DEFAULT 0"),
         ("stock_searches","uses","INTEGER NOT NULL DEFAULT 1"),
+        ("material_requests","descr","TEXT"),
         ("material_requests","deleted_by","TEXT"),
         ("material_requests","deleted_at","TEXT"),
         ("material_requests","delete_reason","TEXT"),
@@ -67,6 +68,12 @@ pub fn init(path:&Path)->Result<()>{
     tx.execute_batch("CREATE INDEX IF NOT EXISTS ix_recent_search ON stock_searches(owner,pinned DESC,searched DESC,id DESC)")?;
     tx.execute_batch("CREATE INDEX IF NOT EXISTS ix_search_expiry ON stock_searches(searched)")?;
     purge_searches(&tx)?;
+    // Snapshot names on legacy requests without changing their revision or status.
+    tx.execute("UPDATE material_requests SET descr=COALESCE((
+        SELECT s.descr FROM stock s WHERE s.material=material_requests.material
+        AND s.bin=material_requests.bin AND COALESCE(s.uom,'')=material_requests.uom
+        AND trim(s.descr)<>'' ORDER BY s.rowid LIMIT 1
+    ),''), search_text=NULL WHERE descr IS NULL",[])?;
     // Backfill existing rows in bounded batches without changing their revision.
     let mut cursor=0;
     loop {

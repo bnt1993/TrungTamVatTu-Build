@@ -232,8 +232,9 @@ pub fn presence(db: &mut Connection, token: &str, path: &str, body: &Value) -> R
         tx.execute("INSERT INTO session_presence(token,seen) VALUES(?,?) ON CONFLICT(token) DO UPDATE SET seen=excluded.seen",
             params![accounts::session_key(token),ms()])?;
     }
+    let stock_revision=n(&crate::data::latest(&tx)?,"id");
     tx.commit()?;
-    Ok(json!({"ok":true,"id":user["id"]}))
+    Ok(json!({"ok":true,"id":user["id"],"stock_revision":stock_revision}))
 }
 
 pub fn online(db: &Connection) -> Result<Value> {

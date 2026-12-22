@@ -13,7 +13,7 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
-    <Version>3.8.3</Version>
+    <Version>3.9.0</Version>
     <Company>BNT Works</Company>
     <Product>Trung tâm Vật tư Desktop</Product>
     <ApplicationIcon>../public/app.ico</ApplicationIcon>
@@ -21,6 +21,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <AssemblyMetadata Include="WarehouseBuild" Value="$(CIRCLE_SHA1)" Condition="'$(CIRCLE_SHA1)' != ''" />
     <EmbeddedResource Include="$(ServerExe)" LogicalName="Inventory.Server.exe" />
   </ItemGroup>
 </Project>

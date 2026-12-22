@@ -109,12 +109,12 @@ pub fn stock(db:&Connection,qv:&Q,scope:&str,prices:bool)->Result<Value>{
          {PLANNING_JOIN} {join} {w} {order} LIMIT ? OFFSET ?",STOCK.join(",")
     ),&b)?;
     let map=machine_index(db,&rs,scope)?;for r in &mut rs{if let Some(m)=map.get(&text(r,"material")){r["machineCount"]=m["n"].clone();r["machines"]=json!(text(m,"codes").split(", ").take(2).collect::<Vec<_>>());}else{r["machineCount"]=json!(0);r["machines"]=json!([]);}}
-    if lookup {return Ok(json!({"rows":rs,"sum":sum,"size":size,"page":page["page"],"pages":page["pages"],"last":data::latest(db)?}))}
+    if lookup {return Ok(json!({"rows":rs,"sum":sum,"size":size,"page":page["page"],"pages":page["pages"],"last":data::latest_visible(db,scope)?}))}
     let units=rows(db,&format!("SELECT COALESCE(NULLIF(uom,''),'—') uom,SUM(qty) qty FROM stock {w} GROUP BY COALESCE(NULLIF(uom,''),'—') ORDER BY uom LIMIT 501"),&a)?;
     let mut band:Vec<Value>=[365,0,365,730,730,1095,1095,0].iter().map(|x|json!(cutoff(*x))).collect();band.extend(a);
     let bands=one(db,&format!("SELECT COALESCE(SUM(CASE WHEN gr<>'' AND gr>? AND gr<=? THEN 1 ELSE 0 END),0) fresh,COALESCE(SUM(CASE WHEN gr<>'' AND gr<=? AND gr>? THEN 1 ELSE 0 END),0) one,COALESCE(SUM(CASE WHEN gr<>'' AND gr<=? AND gr>? THEN 1 ELSE 0 END),0) two,COALESCE(SUM(CASE WHEN gr<>'' AND gr<=? THEN 1 ELSE 0 END),0) three,COALESCE(SUM(CASE WHEN gr='' OR gr IS NULL OR gr>? THEN 1 ELSE 0 END),0) unknown FROM stock {w} AND qty>0"),&band)?;
 
-    Ok(json!({"rows":rs,"sum":sum,"units":units,"bands":bands,"size":size,"page":page["page"],"pages":page["pages"],"last":data::latest(db)?}))
+    Ok(json!({"rows":rs,"sum":sum,"units":units,"bands":bands,"size":size,"page":page["page"],"pages":page["pages"],"last":data::latest_visible(db,scope)?}))
 }
 pub const EXPORT_H:&[&str]=&["Mã SAP","Vị trí Bin","Tên vật tư","Mã phụ tùng","Số lượng","Đơn vị","Kiểu đặt hàng","Điểm đặt hàng lại","Lô đặt hàng tối thiểu","BM No"];
 pub const HISTORY_EXPORT_H:&[&str]=&["Mã SAP","Ngày hạch toán","Loại giao dịch","Movement Type","Số lượng","ĐVT","Nhà máy","Kho","Cost Center","Chứng từ","Dòng chứng từ","Đơn mua","Order","Nội dung"];

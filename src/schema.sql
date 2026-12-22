@@ -108,3 +108,10 @@ CREATE TABLE IF NOT EXISTS cart_receipts(
 CREATE TABLE IF NOT EXISTS session_presence(
     token TEXT PRIMARY KEY REFERENCES sessions(token) ON DELETE CASCADE, seen INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS request_seen(
+    uid TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id INTEGER NOT NULL REFERENCES material_requests(id) ON DELETE CASCADE,
+    PRIMARY KEY(uid,request_id)
+);
+CREATE INDEX IF NOT EXISTS ix_seen_request ON request_seen(request_id);

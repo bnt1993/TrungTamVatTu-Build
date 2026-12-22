@@ -68,27 +68,7 @@ pub fn init(path:&Path)->Result<()>{
     tx.execute_batch("CREATE INDEX IF NOT EXISTS ix_recent_search ON stock_searches(owner,pinned DESC,searched DESC,id DESC)")?;
     tx.execute_batch("CREATE INDEX IF NOT EXISTS ix_search_expiry ON stock_searches(searched)")?;
     purge_searches(&tx)?;
-    // Snapshot names on legacy requests without changing their revision or status.
-    tx.execute("UPDATE material_requests SET descr=COALESCE((
-        SELECT s.descr FROM stock s WHERE s.material=material_requests.material
-        AND s.bin=material_requests.bin AND COALESCE(s.uom,'')=material_requests.uom
-        AND trim(s.descr)<>'' ORDER BY s.rowid LIMIT 1
-    ),''), search_text=NULL WHERE descr IS NULL",[])?;
-    // Backfill existing rows in bounded batches without changing their revision.
-    let mut cursor=0;
-    loop {
-        let batch=rows(&tx,"SELECT r.*,u.name AS requester_name FROM material_requests r LEFT JOIN users u ON u.id=r.owner WHERE r.id>? AND (r.search_text IS NULL OR r.owner_label IS NULL) ORDER BY r.id LIMIT 500",&[json!(cursor)])?;
-        if batch.is_empty(){break}
-        for mut row in batch {
-            cursor=n(&row,"id");
-            if row["owner_label"].is_null(){
-                let label=crate::requester_label(&text(&row,"requester_name"),&text(&row,"owner"));
-                tx.execute("UPDATE material_requests SET owner_label=? WHERE id=?",params![label,cursor])?;
-                row["owner_label"]=json!(label);
-            }
-            crate::index_request(&tx,&row)?;
-        }
-    }
+    refresh_request_names(&tx)?;
     // Discard obsolete V3.6 activation data without extending the original deadline.
     tx.execute("UPDATE users SET activation_hash=NULL WHERE activation_hash IS NOT NULL",[])?;
     crate::accounts::retire_legacy_sessions(&tx)?;
@@ -111,6 +91,55 @@ pub fn init(path:&Path)->Result<()>{
     tx.commit()?;if let Some(pw)=password{println!("Tài khoản đầu tiên -> ID: admin | Mật khẩu: {pw} (bắt buộc đổi khi đăng nhập)");}
     Ok(())
 }
+fn refresh_request_names(tx:&Connection)->Result<()>{
+    // Snapshot names on legacy requests without changing their revision or status.
+    tx.execute("UPDATE material_requests SET descr=COALESCE((
+        SELECT s.descr FROM stock s WHERE s.material=material_requests.material
+        AND s.bin=material_requests.bin AND COALESCE(s.uom,'')=material_requests.uom
+        AND trim(s.descr)<>'' ORDER BY s.qty>0 DESC,s.gr DESC,s.rowid DESC LIMIT 1
+    ),''), search_text=NULL WHERE (descr IS NULL OR trim(descr)='') AND EXISTS(
+        SELECT 1 FROM stock s WHERE s.material=material_requests.material AND s.bin=material_requests.bin
+        AND COALESCE(s.uom,'')=material_requests.uom AND trim(s.descr)<>'')",[])?;
+    // Backfill existing rows in bounded batches without changing their revision.
+    let mut cursor=0;
+    loop {
+        let batch=rows(tx,"SELECT r.*,u.name AS requester_name FROM material_requests r LEFT JOIN users u ON u.id=r.owner WHERE r.id>? AND (r.search_text IS NULL OR r.owner_label IS NULL) ORDER BY r.id LIMIT 500",&[json!(cursor)])?;
+        if batch.is_empty(){break}
+        for mut row in batch {
+            cursor=n(&row,"id");
+            if row["owner_label"].is_null(){
+                let label=crate::requester_label(&text(&row,"requester_name"),&text(&row,"owner"));
+                tx.execute("UPDATE material_requests SET owner_label=? WHERE id=?",params![label,cursor])?;
+                row["owner_label"]=json!(label);
+            }
+            crate::index_request(tx,&row)?;
+        }
+    }
+    Ok(())
+}
+
+// A prefix is fully current only after an import covering the whole prefix.
+// Keep the global revision for concurrency checks, never for the freshness label.
+pub fn latest_visible(db:&Connection,scope:&str)->Result<Value>{
+    let mut last=latest(db)?;
+    let mut coverage:Vec<(&str,String)>=scope.split(',').map(|p|(p,String::new())).collect();
+    let mut recent=String::new();
+    for row in rows(db,"SELECT scope,MAX(at) at FROM imports GROUP BY scope",&[])?{
+        let at=text(&row,"at");
+        for imported in text(&row,"scope").split(','){
+            for (prefix,covered) in &mut coverage {
+                if prefix.starts_with(imported) && at.as_str()>covered.as_str(){*covered=at.clone();}
+                if (imported.starts_with(*prefix)||prefix.starts_with(imported)) && at>recent{recent=at.clone();}
+            }
+        }
+    }
+    let earliest=coverage.iter().map(|(_,at)|at.as_str()).min().unwrap_or("");
+    last["at"]=if earliest.is_empty(){Value::Null}else{json!(earliest)};
+    last["recent"]=if recent.is_empty(){Value::Null}else{json!(recent)};
+    last["areas"]=json!(coverage);
+    Ok(last)
+}
+
 pub fn latest(db:&Connection)->Result<Value>{let r=one(db,"SELECT id,at FROM imports ORDER BY id DESC LIMIT 1",&[])?;Ok(if r.is_null(){json!({"id":0,"at":null})}else{r})}
 pub fn revision(db:&Connection,k:&str)->Result<i64>{usage_kind(k)?;Ok(n(&one(db,"SELECT COALESCE(MAX(id),0) id FROM usage_imports WHERE kind=?",&[json!(k)])?,"id"))}
 pub fn append_batch(db:&Connection,k:&str,data:&[Value],file:&str,uid:&str,scope:&str,at:&str,stats:&Value,baseline:bool)->Result<i64>{
@@ -150,6 +179,11 @@ pub fn usage_plan(db:&Connection,k:&str,data:&[Value],apply:bool)->Result<Value>
     Ok(json!({"added":added,"updated":updated,"unchanged":unchanged}))
 }
 pub fn stock_token(u:&Value)->String{sha(format!("{}\0{}",text(u,"id"),text(u,"scope")).as_bytes())}
+fn stock_key(row:&Value)->Vec<String>{
+    let mut key=identity(row);
+    key.extend(receipt(row));
+    key
+}
 fn parse_import_files(files:&[(String,axum::body::Bytes)],kind:&str,scope:&str,skip_invalid:bool)->Result<Parsed>{
     let mut parts=files.iter().map(|(name,bytes)|{
         parse_rows(bytes,kind,scope,skip_invalid).map_err(|mut err|{
@@ -160,7 +194,7 @@ fn parse_import_files(files:&[(String,axum::body::Bytes)],kind:&str,scope:&str,s
     let mut parsed=parts.next().ok_or_else(||Error::bad("Chưa chọn file Excel"))??;
     if files.len()==1{return Ok(parsed)}
     let stock=kind=="stock";
-    let mut stock_keys:HashSet<_>=if stock{parsed.data.iter().map(identity).collect()}else{HashSet::new()};
+    let mut stock_keys:HashSet<_>=if stock{parsed.data.iter().map(stock_key).collect()}else{HashSet::new()};
     let mut usage_keys:HashMap<_,_>=if stock{HashMap::new()}else{
         parsed.data.iter().enumerate().map(|(index,row)|(text(row,"key"),index)).collect()
     };
@@ -171,7 +205,7 @@ fn parse_import_files(files:&[(String,axum::body::Bytes)],kind:&str,scope:&str,s
         row_count+=part.data.len();
         if row_count>MAX_ROWS{return Err(Error::bad("Tổng số dòng của các file vượt 150.000."))}
         if stock{
-            let keys:HashSet<_>=part.data.iter().map(identity).collect();
+            let keys:HashSet<_>=part.data.iter().map(stock_key).collect();
             if !stock_keys.is_disjoint(&keys){return Err(Error::bad(format!("{filename}: Có dòng tồn kho trùng khóa giữa các file. Kiểm tra lại để tránh ghi trùng tồn.")))}
             stock_keys.extend(keys);
             parsed.data.extend(part.data);
@@ -226,7 +260,8 @@ pub fn import(db:&mut Connection,u:&Value,token:&str,k:&str,files:&[(String,axum
     if !blind{
         for(a,b)in stats.as_object().unwrap(){res[a]=b.clone();}
     }
-    if direct && !stock {
+    if !preview {
+        res["sheet"]=json!(parsed.sheet);
         res["errorCount"]=json!(parsed.error_count);
         res["errors"]=json!(parsed.errors);
         res["warnings"]=json!(parsed.warnings);
@@ -235,7 +270,7 @@ pub fn import(db:&mut Connection,u:&Value,token:&str,k:&str,files:&[(String,axum
     if preview{res["revision"]=json!(rev);res["digest"]=json!(digest);if stock{res["scopeToken"]=json!(scope_token)}}else{
         let filename=files.iter().map(|(name,_)|name.as_str()).collect::<Vec<_>>().join(" · ").chars().take(260).collect::<String>();let at=now();
         let batch=append_batch(&tx,k,&parsed.data,&filename,&uid,&scope,&at,&stats,false)?;
-        if stock{exec(&tx,"INSERT INTO imports(file,rows,uid,at,scope,replaced,sheet,mode,added,updated,unchanged,zeroed,missing) VALUES(?,?,?,?,?,0,?,'merge',?,?,?,?,?)",&[json!(filename),json!(parsed.data.len()),json!(uid),json!(at),json!(scope),json!(parsed.sheet),stats["added"].clone(),stats["updated"].clone(),stats["unchanged"].clone(),stats["zeroed"].clone(),stats["missing"].clone()])?;}
+        if stock{refresh_request_names(&tx)?;exec(&tx,"INSERT INTO imports(file,rows,uid,at,scope,replaced,sheet,mode,added,updated,unchanged,zeroed,missing) VALUES(?,?,?,?,?,0,?,'merge',?,?,?,?,?)",&[json!(filename),json!(parsed.data.len()),json!(uid),json!(at),json!(scope),json!(parsed.sheet),stats["added"].clone(),stats["updated"].clone(),stats["unchanged"].clone(),stats["zeroed"].clone(),stats["missing"].clone()])?;}
         else{exec(&tx,"INSERT INTO usage_imports(kind,file,rows,added,updated,unchanged,uid,at) VALUES(?,?,?,?,?,?,?,?)",&[json!(k),json!(filename),json!(parsed.data.len()),stats["added"].clone(),stats["updated"].clone(),stats["unchanged"].clone(),json!(uid),json!(at)])?;}
         audit(&tx,&uid,if stock{"Nhập LX02"}else if k=="history"{"Nhập History"}else if k=="prices"{"Nhập giá vật tư"}else if k=="total"{"Nhập Database"}else{"Nhập BM No"},&format!("{filename} · phiên {batch}"))?;res["batch"]=json!(batch);
     }tx.commit()?;Ok(res)
@@ -332,4 +367,17 @@ use super::*;
 fn s(material:&str,bin:&str,qty:f64)->Value{let mut a=obj(STOCK,&vec![json!("");STOCK.len()]);a["material"]=json!(material);a["bin"]=json!(bin);a["qty"]=json!(qty);a}
 #[test]fn reconciliation(){let db=Connection::open_in_memory().unwrap();db.execute_batch(include_str!("schema.sql")).unwrap();let old=vec![s("A","01",10.),s("B","02",8.),s("A","03",4.)];stock_plan(&db,&old,"",true).unwrap();let new=vec![s("A","01",7.),s("C","04",5.)];let p=stock_plan(&db,&new,"",true).unwrap();assert_eq!(p["updated"],1);assert_eq!(p["added"],1);assert_eq!(p["zeroed"],2);assert_eq!(count(&db,"SELECT COUNT(*) n FROM stock",&[]).unwrap(),4);assert_eq!(stock_plan(&db,&new,"",false).unwrap()["unchanged"],2);}
 #[test]fn scope(){let db=Connection::open_in_memory().unwrap();db.execute_batch(include_str!("schema.sql")).unwrap();stock_plan(&db,&[s("A","01",10.),s("A","02",8.)],"",true).unwrap();stock_plan(&db,&[s("A","01",7.)],"01",true).unwrap();assert_eq!(one(&db,"SELECT qty FROM stock WHERE bin='02'",&[]).unwrap()["qty"].as_f64(),Some(8.));}
+}
+
+#[test]
+fn scope_freshness(){
+    let db=Connection::open_in_memory().unwrap();
+    db.execute_batch("CREATE TABLE imports(id INTEGER PRIMARY KEY,at TEXT,scope TEXT);
+        INSERT INTO imports VALUES(1,'2026-12-20',''),(2,'2026-12-21','0201'),(3,'2026-12-22','0101');").unwrap();
+    assert_eq!(latest_visible(&db,"0201").unwrap()["at"],"2026-12-21");
+    assert_eq!(latest_visible(&db,"0101-A").unwrap()["at"],"2026-12-22");
+    assert_eq!(latest_visible(&db,"0101,0201").unwrap()["at"],"2026-12-21");
+    let all=latest_visible(&db,"").unwrap();
+    assert_eq!(all["at"],"2026-12-20");
+    assert_eq!(all["recent"],"2026-12-22");
 }

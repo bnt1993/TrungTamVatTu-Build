@@ -67,12 +67,20 @@ pub fn quantity(input:&str)->Option<f64>{
     let dots=pattern!(r"^\d{1,3}(\.\d{3})+$");
     if s.contains(' '){if !spaced.is_match(&s){return None}s=s.replace(' ',"")}
     if !numeric.is_match(&s){return None}
+    // Text like 1,250 and 1.250 has two plausible scales. Require a numeric cell.
+    if ambiguous(&s){return None}
     match(s.rfind(','),s.rfind('.')){
         (Some(c),Some(d))=>{let (decimal,group)=if c>d{(',', '.')}else{('.', ',')};let p:Vec<_>=s.split(decimal).collect();let pat=if group=='.'{dots}else{commas};if p.len()!=2||!pat.is_match(p[0]){return None}s=format!("{}.{}",p[0].replace(group,""),p[1]);}
         (Some(_),None)=>{if commas.is_match(&s)&&!s.starts_with("0,"){s=s.replace(',',"")}else if s.matches(',').count()==1{s=s.replace(',',".")}else{return None}},
         (None,Some(_)) if s.matches('.').count()>1=>{if !dots.is_match(&s){return None}s=s.replace('.',"")},_=>{}
     }
     let n=s.parse::<f64>().ok()? * if neg{-1.}else{1.};if n.is_finite()&&n.abs()<=1e15{Some(n)}else{None}
+}
+fn ambiguous(raw:&str)->bool{
+    let v=raw.trim_matches(|c:char|c.is_whitespace()||matches!(c,'+'|'-'|'('|')'));
+    let Some((a,b))=v.split_once([',','.']) else{return false};
+    (1..=3).contains(&a.len()) && a.bytes().all(|c|c.is_ascii_digit()) && a.bytes().any(|c|c!=b'0')
+        && b.len()==3 && b.bytes().all(|c|c.is_ascii_digit())
 }
 fn qty(d:&Data)->Option<f64>{match d{Data::Int(x)=>Some(*x as f64),Data::Float(x)=>Some(*x),_=>quantity(&cell_text(d))}.filter(|x|x.is_finite()&&x.abs()<=1e15)}
 // Bound decompressed ZIP size BEFORE loading an XLSX; legacy XLS is still size-limited.
@@ -133,6 +141,7 @@ pub fn parse_rows(buf:&[u8],kind:&str,scope:&str,skip_invalid:bool)->Result<Pars
         "prices"=>(PRICE_ALIAS,&["material","price"],80),"stock"=>(STOCK_ALIAS,&["material","bin","qty"],20),"history"=>(HISTORY_ALIAS,&["material","plant","doc","item","posting","movement","qty","uom"],80),"machines"=>(MACHINES_ALIAS,&["material","equipment","repair","closed","qty"],80),"total"=>(TOTAL_ALIAS,&["material","order_type","min_lot_size","reorder_point","part_no"],80),"users"=>(USER_ALIAS,&["id","role"],1),_=>return Err(Error::bad("Nguồn dữ liệu không hợp lệ."))};
     let mapping=aliases(def);
     let mut combined:Option<Parsed>=None;
+    let mut workbook_keys=HashMap::<String,usize>::new();
     let mut stock_keys=std::collections::HashSet::new();
     for name in wb.sheet_names().to_owned(){
         let range=wb.worksheet_range(&name).map_err(|_|Error::bad("Không đọc được trang tính."))?;
@@ -141,6 +150,9 @@ pub fn parse_rows(buf:&[u8],kind:&str,scope:&str,skip_invalid:bool)->Result<Pars
         let mut found=None;
         for (idx,r) in range.rows().take(limit).enumerate(){let mut map=HashMap::new();for(i,c)in r.iter().take(200).enumerate(){if let Some(k)=mapping.get(&plain(&cell_text(c))){map.entry(k.clone()).or_insert(i);}}if required.iter().all(|k|map.contains_key(*k)){found=Some((idx,map));break}}
         let Some((header,map))=found else{continue};
+        if kind=="users" && combined.is_some(){
+            return Err(Error::bad(format!("Có nhiều sheet nhân viên hợp lệ, gồm cả {name}. Hãy tách từng sheet để xác nhận phân quyền.")))
+        }
         let mut data:Vec<Value>=vec![];let mut seen:HashMap<String,SeenRow>=HashMap::new();let mut errors=vec![];let mut errors_count=0;let mut skipped=0;let mut duplicates=0;let mut missing_date=0;let mut missing_unit=0;
         let mut record_error=|line:usize,msg:Value|{
             if errors.len()<30 {errors.push(json!({"line":line,"msg":msg}));}
@@ -155,6 +167,12 @@ pub fn parse_rows(buf:&[u8],kind:&str,scope:&str,skip_invalid:bool)->Result<Pars
             };
             if def.iter().all(|(k,_)|st(k).is_empty()){continue}
             let line=start+index+1;
+            for key in ["qty","price","min_lot_size","reorder_point"]{
+                let cell=get(key);
+                if !matches!(cell,Data::Int(_)|Data::Float(_)) && ambiguous(&cell_text(cell)){
+                    return Err(Error::bad(format!("Sheet {name}, dòng {line}: số “{}” có dấu phân cách không rõ. Chuyển ô thành kiểu số Excel rồi nhập lại.",cell_text(cell))))
+                }
+            }
             let res=(||->Result<Option<Value>>{
                 if kind=="users"{let mut o=Obj::new();for(k,_)in def{if map.contains_key(*k){o.insert(k.to_string(),json!(st(k)));}}o.insert("_line".into(),json!(line));return Ok(Some(Value::Object(o)))}
                 let material=st("material");if material.is_empty(){return if matches!(kind,"stock"|"total"|"prices"){Err(Error::bad("Thiếu mã SAP."))}else{Ok(None)}}
@@ -252,13 +270,35 @@ pub fn parse_rows(buf:&[u8],kind:&str,scope:&str,skip_invalid:bool)->Result<Pars
         if data.is_empty(){return Err(Error::bad("File không có dòng dữ liệu hợp lệ. Dữ liệu hiện tại được giữ nguyên."))}
         let mut warnings=vec![];if skipped>0{warnings.push(format!("Bỏ qua {skipped} dòng không có mã SAP."))}if duplicates>0{warnings.push(format!("Bỏ qua {duplicates} dòng trùng hoàn toàn."))}if missing_date>0{warnings.push(format!("{missing_date} dòng thiếu ngày GR."))}if missing_unit>0{warnings.push(format!("{missing_unit} dòng thiếu đơn vị tính."))}
         let parsed=Parsed{sheet:name,header:start+header+1,data,warnings,errors,error_count:errors_count};
-        if kind!="stock"{return Ok(parsed)}
         if let Some(first)=combined.as_mut(){
             if first.data.len()+parsed.data.len()>MAX_ROWS {return Err(Error::bad("Tổng số dòng các sheet vượt 150.000."))}
-            first.data.extend(parsed.data);
+            if first.error_count>0 || parsed.error_count>0 {
+                return Err(Error::bad(format!("Nhiều sheet có dòng không hợp lệ ({} · {}). Hãy sửa hoặc tách sheet rồi nhập lại.", first.sheet,parsed.sheet)))
+            }
+            let mut repeated=0;
+            for row in parsed.data {
+                if kind!="stock"{
+                    let key=text(&row,"key");
+                    if let Some(&index)=workbook_keys.get(&key){
+                        if first.data[index]!=row{
+                            return Err(Error::bad(format!("Sheet {}: khóa {key} có dữ liệu khác nhau giữa các sheet. Chưa lưu.",parsed.sheet)))
+                        }
+                        repeated+=1;
+                        continue
+                    }
+                    workbook_keys.insert(key,first.data.len());
+                }
+                first.data.push(row);
+            }
+            if repeated>0{first.warnings.push(format!("Gộp {repeated} dòng trùng giữa các sheet."))}
             first.warnings.extend(parsed.warnings);
             first.sheet.push_str(&format!(" · {}",parsed.sheet));
-        }else{combined=Some(parsed)}
+        }else{
+            if kind!="stock" && kind!="users"{
+                for (index,row) in parsed.data.iter().enumerate(){workbook_keys.insert(text(row,"key"),index);}
+            }
+            combined=Some(parsed)
+        }
     }
     if let Some(parsed)=combined {return Ok(parsed)
     }Err(Error::bad(if kind=="prices"{"File giá cần hai cột Mã SAP và Giá."}else if kind=="total"{
@@ -271,7 +311,7 @@ pub fn excel(headers:&[&str],rows:&[Vec<Value>],sheet:&str)->Result<Vec<u8>>{
     for(r,row)in rows.iter().enumerate(){for(c,v)in row.iter().enumerate(){if let Some(n)=v.as_f64(){ws.write_number((r+1)as u32,c as u16,n)?;}else if !v.is_null(){ws.write_string((r+1)as u32,c as u16,val(v).chars().take(32767).collect::<String>())?;}}}
     if !headers.is_empty(){ws.autofilter(0,0,rows.len() as u32,(headers.len()-1) as u16)?;}Ok(book.save_to_buffer()?)
 }
-#[cfg(test)]mod tests{use super::*;#[test]fn qty_formats(){assert_eq!(quantity("1.234,50"),Some(1234.5));assert_eq!(quantity("123-"),Some(-123.));assert_eq!(quantity("1,23,45"),None);assert_eq!(quantity("0,125"),Some(0.125));}#[test]fn newline_normalization(){assert_eq!(cell_text(&Data::String("A\r\nB".into())),"A\nB");}#[test]fn dates(){assert_eq!(valid_date("31/12/2025").as_deref(),Some("2025-12-31"));assert_eq!(valid_date("31/02/2025"),None);}}
+#[cfg(test)]mod tests{use super::*;#[test]fn qty_formats(){assert_eq!(quantity("1.250"),None);assert_eq!(quantity("1,250"),None);assert_eq!(qty(&Data::Float(1.25)),Some(1.25));assert_eq!(quantity("1.234,50"),Some(1234.5));assert_eq!(quantity("123-"),Some(-123.));assert_eq!(quantity("1,23,45"),None);assert_eq!(quantity("0,125"),Some(0.125));}#[test]fn newline_normalization(){assert_eq!(cell_text(&Data::String("A\r\nB".into())),"A\nB");}#[test]fn dates(){assert_eq!(valid_date("31/12/2025").as_deref(),Some("2025-12-31"));assert_eq!(valid_date("31/02/2025"),None);}}
 
 #[test]
 fn archive_budget_and_active_content(){

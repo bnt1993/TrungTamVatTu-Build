@@ -1171,24 +1171,6 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await post(owner,route,{id,revision:4,action:'receive_loan'}),200);
     assert.equal((await read(id)).due_date,null);
   });
-  await t.test('V3.9 · Danh sách cần đặt hàng',async()=>{
-    const stock=db.prepare('INSERT INTO stock(material,bin,uom,qty) VALUES(?,?,?,?)');
-    const plan=db.prepare("INSERT INTO material_planning(key,order_type,min_lot_size,reorder_point,part_no) VALUES(?,'Z1',?,?,'')");
-    for(const line of [['V39-R','0101-A','EA',4],['V39-S','0101-A','EA',50],['V39-U','0101-A','EA',1],['V39-U','0101-A','KG',1]])stock.run(...line);
-    for(const line of [['V39-R',20,10],['V39-S',5,10],['V39-U',5,10]])plan.run(...line);
-    status(await post(keeper,'/api/requests',{action:'create',material:'V39-R',bin:'0101-A',uom:'EA',qty:3}),200);
-    const list=status(await keeper.request('/api/reorder'),200);
-    const line=list.rows.find(r=>r.material==='V39-R');
-    assert.equal(line.available,1);assert.equal(line.held,3);assert.equal(line.suggested,20);assert.equal(line.days,null);
-    assert.ok(!list.rows.some(r=>['V39-S','V39-U'].includes(r.material)));
-    assert.ok(list.skipped>=1);
-    status(await visitor.request('/api/reorder'),401);
-    const guest=await cartOwner('order39');
-    status(await guest.request('/api/reorder'),403);
-    const book=XLSX.read(status(await admin.request('/api/reorder.xlsx'),200),{type:'buffer'});
-    const row=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]]).find(r=>r['Mã SAP']==='V39-R');
-    assert.equal(row['Đề xuất đặt'],20);
-  });
   await t.test('V3.9 · Tự nhập LX02 từ thư mục, chờ duyệt khi có dòng về 0',async()=>{
     const route='/api/auto-import',folder=path.join(dir,'LX02 tu nhap'),config=path.join(dir,'import-folder.txt');
     const guest=await cartOwner('auto39');

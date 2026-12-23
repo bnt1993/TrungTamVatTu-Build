@@ -119,7 +119,6 @@
           <div class="header-panel nav-list" id="data-links">
             <strong class="nav-caption">Dữ liệu</strong>
             <button type="button" data-t="set" data-r="admin,keeper"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M6 9 12 3 18 9M4 15V20H20V15"/></svg>Nhập dữ liệu</button>
-            <button type="button" data-t="reorder" data-r="admin,keeper" data-global="1"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M2 20h20M19 3v6m-3-3 3 3 3-3"/></svg>Cần đặt hàng</button>
             <button type="button" data-t="database" data-r="admin,keeper"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6A8 3.5 0 1 0 20 6A8 3.5 0 1 0 4 6M4 6V18A8 3.5 0 0 0 20 18V6M4 12A8 3.5 0 0 0 20 12"/></svg>Database</button>
           </div>
         </div>
@@ -319,13 +318,6 @@
         <div class="table-scroll"><table><thead><tr><th>BM No</th><th>Tên / loại máy</th><th>Mã sửa chữa</th><th>Ngày hoàn thành</th><th class="num">Số lượng</th><th>Cost Center</th><th>Nội dung sửa chữa</th></tr></thead><tbody id="usage-repair-rows"></tbody></table></div>
         <div class="pagination"><span class="muted" id="usage-repair-count"></span><div class="pagination-controls"><button id="repair-prev">‹ Trước</button><span id="repair-page" class="page-indicator">1 / 1</span><button id="repair-next">Sau ›</button></div></div>
         <p class="muted usage-note">BM No được đối chiếu theo MATERIAL. Không có khóa chung để xác nhận máy cho từng giao dịch SAP; dữ liệu hai nguồn được hiển thị riêng.</p></section>
-      </div>
-    </section>
-    <section id="reorder" hidden>
-      <div class="page-heading"><div><h1>Cần đặt hàng</h1><p class="muted">Vật tư có tồn khả dụng dưới điểm đặt hàng lại. Tồn khả dụng là tồn SAP trừ số lượng các phiếu đang giữ.</p></div><div class="actions"><button type="button" id="reorder-refresh">Làm mới</button><a class="button primary" href="/api/reorder.xlsx" download>Xuất Excel</a></div></div>
-      <div class="surface history-panel">
-        <p id="reorder-summary" class="muted" role="status"></p><p id="reorder-msg" class="message" role="status"></p>
-        <div class="table-scroll"><table><thead><tr><th>Mã SAP</th><th>Tên vật tư</th><th class="num">Tồn SAP</th><th class="num">Đang giữ</th><th class="num">Khả dụng</th><th class="num">Điểm đặt lại</th><th class="num">Đề xuất đặt</th><th class="num">Dùng/tháng</th><th class="num">Còn dùng</th></tr></thead><tbody id="reorder-rows"></tbody></table></div>
       </div>
     </section>
     <section id="set" hidden>

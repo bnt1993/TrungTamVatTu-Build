@@ -299,11 +299,6 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                 download("lx02.csv","text/csv; charset=utf-8",query::csv(&headers,&values).into_bytes())
             }else{xlsx("lx02",&headers,&values,"Ton kho LX02")}
         },
-        "/api/reorder"=>{guard(&["admin","keeper"])?;require_global(&u)?;reply(planning::reorder(db)?)},
-        "/api/reorder.xlsx"=>{
-            guard(&["admin","keeper"])?;require_global(&u)?;
-            xlsx("can-dat-hang",planning::REORDER_H,&planning::reorder_export(db)?,"Can dat hang")
-        },
         "/api/auto-import"=>{guard(&["admin","keeper"])?;require_global(&u)?;reply(auto_import::status(db,&s.db,role=="admin")?)},
         "/api/prices/template.xlsx"=>{
             guard(&["admin","keeper"])?;require_global(&u)?;

@@ -1,5 +1,5 @@
 {
-  "revision": "3.9.0-786cbae10e9170a8",
+  "revision": "3.9.0-ebb24bf52ed06080",
   "files": {
     ".circleci/build.ps1": "7c5e82d8a742632174a1722e3c6fe5b7d34a358bf98ab384cde2f6059a99100b",
     ".circleci/config.yml": "aedcbf35ac1d442138550a5ea8a4c640725f95863cca5ace5d2d1ef067a18ec9",
@@ -7,7 +7,7 @@
     ".gitignore": "645b56f916d88cb90fa762f6556a0761cfe9dcd0a67d3c64cbf1a606e0cd018f",
     "Cargo.lock": "5668ea4c450fb542124ff4eee26ab3ac9588291c16d17e141032c4fdb07aed67",
     "Cargo.toml": "81857373b2a0ddbd1df72e827eeba3add1e7612ff719d8d7fc66ba279630cc1a",
-    "README.md": "b56d2fcb905e533c3e11ee1f8670a31b0e211006a16988b37189493e4281ea8c",
+    "README.md": "042acba361f4d7aa8b12d523fed0849ce928ce97e26491c8d624050d98ceb075",
     "RECOVERY-377.md": "2919868c949cf2833eb41690b33f889664f71ac2d65ec39a79808f942c0b87a1",
     "build.rs": "ee72217ec59ceb6401272e8cc8542b2aa67d7944e21d6257cd48ae9ce7860b1e",
     "desktop/Maintenance.cs": "d92578f79cf85f4fc84ec1354595b8d4acc20710d410c53c9a323a9aa911599f",
@@ -31,14 +31,14 @@
     "public/app-192.png": "64a004df0373fa47733c29af09c7cb29592a9b5de5a9ca8e116883e2852ae429",
     "public/app-512.png": "1b66797e80fa3950f07405de8a58040588e9c19ea699902f10b9bae020e85759",
     "public/app.ico": "b8f8f6b0467ac7011ae5cfdd73ecd87303036ebe3260e9a2eec11ce2e0574ae2",
-    "public/app.js": "08f74f78e4117964c92fa2d40ae113cea07ea5d15622d0cb8d57cbee7182afe5",
-    "public/index.html": "6123d00842b887fd20b42532c95f748f5d95c787f4081aaafb76a899996c705a",
+    "public/app.js": "9a367cdfb91b1801c2b5e460525135e061f824257de43dc3bfd2ee7497926a71",
+    "public/index.html": "09f0707328b1f569861c8c46513b11b041f6de4d264e66f9e3b88a79e7fc2627",
     "public/login-3d.js": "6da2747752e45ecacd329335e44dd4a36bb924e1a5ada606016e0f92e35bc863",
     "public/login-warehouse.webp": "db3d864ea4bede812e8ab178c3d2c065a359fcfe487643dd40a98824491b0936",
     "public/manifest.webmanifest": "1086a87f66320ff1990b5ceec3c2c1a67c863b7449d132b075dd2915b28a8d79",
     "public/operations.js": "4f11385971b0d36d6fa21eb2f53ae4321aaf489b363bf7fdc7ec7175b4af7566",
     "public/push-sw.js": "ad8a868b487d6a1ef94bdcab5c7939c493cf56e2a8113af394fbd5cc42e75192",
-    "public/styles.css": "3a3ffbd897ff9708c18fdf867d33451f203bc7f41bd496c2601a4c4469c3d27a",
+    "public/styles.css": "68d3fb53ca20098cf4e8b311fe0af05b52dbedddab005c6811fc444cb58d676b",
     "src/accounts.rs": "9b19083c3d94e6080e1901d82af9a4d28b89354295cba166d54ba1c0a4bc4c16",
     "src/admin_log.rs": "e16a75eea37c42facd44ad9ab0c26036040cb49193dff0da57556babdac290ec",
     "src/auto_import.rs": "6ad78e0b97e470e7bcf52bc67e4d1f79694ea67fb545f8f60f2cbd9e8e24725d",
@@ -46,10 +46,10 @@
     "src/data.rs": "4cea711031a692695ed404f38eb64a9bcccf158d8f885379bf00d8219927f553",
     "src/excel.rs": "c51c3d1c6f7a28ad922033b256c1cd6d2624da3608d366f72431c21013eb9b9a",
     "src/lan.rs": "3688796a6a64571702ab25d2bda065d10094b97093dcad9f67f06bc2707ec802",
-    "src/main.rs": "c6a7982c9c7203a54f7a709dee6265723dbcdf1562fd288bfd9638cbaf107777",
+    "src/main.rs": "db446a5978b69875be05ca392356e919d7a00a1c2aa75f00245bf68d931d76e4",
     "src/orders.rs": "888b4369d59e6ca413b68ef5ad72e21d44f493d6bbfe175099db8846877a290b",
     "src/photos.rs": "2f2e395ada6df88e644d6b1f398cdc39d06650c44d6a7523d894117534b912e2",
-    "src/planning.rs": "b1ef2b853d6e8133aa37831878b6f59f897afd730e7793d417bba554995f94ca",
+    "src/planning.rs": "c802ee9bbc7832de61b29b74ba77fd48fa31e882041ea1c02cf2e9d3168ed356",
     "src/push.rs": "8cf9fed721b186206e367b0b9b16cf6964902ddb156209270ba077fa69f91e6c",
     "src/query.rs": "39865eb672260d11e642230a06f01c9aad79acdf4021723854cde5a10c318897",
     "src/recovery.rs": "6fd3c1237a2083f65c4f5a39ad00002a62402fce2bcd3d4c8eb7fd32e84178ed",
@@ -57,6 +57,6 @@
     "src/scan.rs": "fcc84dc097914a4987213cfb12465620f87a3798a27170e9f9a03be69f8b4ad8",
     "src/schema.sql": "66a456660b82809fb40659323c1efb6d65cf1dd444c8e4b46bd31c4af885c901",
     "src/xlsx_meta.rs": "44ded2105e676207375fa5420bb9e01fe1fcbe2dbb3d880e6dda2c0b9766db4e",
-    "test/api.test.js": "fd7f6d81b83b465dea7b7db58e5c89f16545511e42d0844e08c09ea98a0aaec1"
+    "test/api.test.js": "710c5c26530d513d130b9b44f261772895b6cbd8414884829b433c2df01fbc98"
   }
 }

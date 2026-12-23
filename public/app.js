@@ -60,9 +60,9 @@ function clearSession(){
   $('photo-settings').hidden=$('choose-photo-folder').hidden=true;
   $('folder-path').textContent='';
   message('folder-result');
-  ++autoImportCheck;++reorderRequest;
+  ++autoImportCheck;
   $('import-folder-settings').hidden=true;$('import-folder-path').textContent='';
-  $('auto-import-rows').replaceChildren();$('reorder-rows').replaceChildren();$('reorder-summary').textContent='';
+  $('auto-import-rows').replaceChildren();
   clearIssued();clearInterval(resetTimer);resetTicket=null;pendingVersion++;
   $('reset-total').textContent=$('reset-error').textContent='';$('reset-pending').replaceChildren();$('reset-badge').hidden=$('reset-inbox').hidden=true;
   message('pending-msg');
@@ -241,7 +241,7 @@ function switchTab(t){
     if(item===current)item.setAttribute('aria-current','page');
     else item.removeAttribute('aria-current');
   }
-  for(const id of ['st','usage','set','database','us','audit','requests','inbox','searches','reorder'])$(id).hidden=id!==t;
+  for(const id of ['st','usage','set','database','us','audit','requests','inbox','searches'])$(id).hidden=id!==t;
   ops.tabChanged();
   if(t==='inbox')notice.hidden=true;
   if(t==='searches'){
@@ -256,7 +256,6 @@ function switchTab(t){
     refreshImport();
   }
   if(t==='database')loadDatabase();
-  if(t==='reorder')loadReorder();
   if(t==='us'){loadUsers();loadPending();}
   if(t==='audit')loadAudit();
 }
@@ -1185,7 +1184,7 @@ $('choose-photo-folder').onclick=()=>{
   message('folder-result');
   window.chrome.webview.postMessage('choose-photo-folder');
 };
-let autoImportCheck=0,reorderRequest=0;
+let autoImportCheck=0;
 const autoImportStates={pending:'Chờ duyệt',done:'Đã nhập',failed:'Không đọc được',rejected:'Đã bỏ qua'};
 async function checkAutoImport(){
   const user=me,seq=++autoImportCheck,section=$('import-folder-settings');
@@ -1228,23 +1227,6 @@ $('choose-import-folder').onclick=()=>{if(canMoveStorage())window.chrome.webview
 $('clear-import-folder').onclick=()=>{
   if(canMoveStorage()&&confirm('Tắt tự nhập LX02?'))window.chrome.webview.postMessage('clear-import-folder');
 };
-async function loadReorder(){
-  const user=me,seq=++reorderRequest;
-  message('reorder-msg');$('reorder-summary').textContent='Đang tải…';
-  try{
-    const data=await api('/api/reorder');
-    if(seq!==reorderRequest||me!==user)return;
-    $('reorder-summary').textContent=num(data.rows.length)+' mã cần đặt'+(data.rows.length>500?' · Hiển thị 500 mã gấp nhất, xuất Excel để xem đủ':'')+
-      (data.skipped?' · Bỏ qua '+num(data.skipped)+' mã có nhiều đơn vị tính':'');
-    $('reorder-rows').innerHTML=data.rows.slice(0,500).map(r=>'<tr><td class="code">'+esc(r.material)+'</td><td>'+esc(r.descr||'—')+'</td><td class="num">'+num(r.qty)+' '+esc(r.uom)+'</td><td class="num">'+num(r.held)+
-      '</td><td class="num"><strong>'+num(r.available)+'</strong></td><td class="num">'+num(r.reorder_point)+'</td><td class="num"><strong>'+num(r.suggested)+'</strong></td><td class="num">'+num(r.monthly)+
-      '</td><td class="num">'+(r.days==null?'—':num(r.days)+' ngày')+'</td></tr>').join('')||empty(9,'Không có vật tư dưới điểm đặt hàng lại.');
-  }catch(err){
-    if(seq!==reorderRequest||me!==user)return;
-    $('reorder-summary').textContent='';message('reorder-msg',err.message);
-  }
-}
-$('reorder-refresh').onclick=()=>busy($('reorder-refresh'),loadReorder);
 function refreshImport(){
   refreshStorage();
   message('import-folder-msg');

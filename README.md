@@ -8,7 +8,6 @@
 - **Phiếu lẻ** được máy chủ kiểm tra vượt tồn khả dụng như giỏ. Người gửi vẫn có thể gửi sau khi thấy số tồn mới.
 - **Thủ kho duyệt phiếu của chính mình** phải nhập lý do. Nhật ký ghi thao tác **Tự xác nhận**.
 - **Hạn trả** cho vật tư mượn (tùy chọn), bộ lọc **Mượn quá hạn** và cột Hạn trả trong Excel.
-- **Cần đặt hàng** trong menu Dữ liệu liệt kê vật tư có tồn khả dụng dưới điểm đặt hàng lại, kèm số lượng đề xuất. Dành cho quản trị và Thủ kho toàn kho. Mã có nhiều đơn vị tính được bỏ qua.
 - **Tự nhập LX02 từ thư mục** được bật trên Desktop Máy chính, mục Nhập dữ liệu. Ứng dụng chỉ lấy file mới nhất, mới hơn lần nhập gần nhất. File phải chứa toàn bộ kho. Nếu có dòng sẽ về 0, phiên nhập chờ quản trị hoặc Thủ kho toàn kho duyệt.
 - **Khôi phục bản sao lưu** trong cửa sổ Sao lưu trên Máy chính. Ứng dụng kiểm tra bản sao, lưu trạng thái hiện tại rồi mới thay dữ liệu. Tài khoản và mật khẩu trở về thời điểm của bản sao.
 - CircleCI kiểm thử mọi nhánh. Chỉ nhánh main được ký số.

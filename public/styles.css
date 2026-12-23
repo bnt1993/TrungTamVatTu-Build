@@ -1166,4 +1166,3 @@ dialog.ops-dialog{width:min(750px,94vw);max-width:94vw;max-height:90dvh;overflow
 .loan-due{display:block;margin-top:4px;white-space:normal}
 .loan-due.overdue{color:var(--danger);font-weight:700}
 #due-field{margin-bottom:8px}
-#reorder-rows td:nth-child(2){white-space:normal;min-width:180px}

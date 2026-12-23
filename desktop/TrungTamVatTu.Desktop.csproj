@@ -17,7 +17,7 @@
     <DebugType>none</DebugType>
     <!-- WFO1000 concerns the visual designer, which this project does not use. -->
     <NoWarn>$(NoWarn);WFO1000;SYSLIB0057</NoWarn>
-    <Version>3.9.0</Version>
+    <Version>4.0.0</Version>
     <Company>BNT Works</Company>
     <Product>Trung tâm Vật tư Desktop</Product>
     <ApplicationIcon>../public/app.ico</ApplicationIcon>

@@ -1171,6 +1171,20 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await post(owner,route,{id,revision:4,action:'receive_loan'}),200);
     assert.equal((await read(id)).due_date,null);
   });
+  await t.test('V4 · Số dòng từng tab khớp bộ lọc điểm đặt hàng lại',async()=>{
+    const get=async q=>status(await admin.request('/api/stock?view=lookup&'+q),200);
+    const {levels,sum}=await get('');
+    assert.equal(levels.all,sum.n);
+    assert.equal(levels.above+levels.equal+levels.below+levels.zero+levels.unset,levels.all);
+    for(const level of ['above','equal','below','zero','unset']){
+      const found=await get('reorder='+level);
+      assert.equal(found.sum.n,levels[level],level);
+      assert.deepEqual(found.levels,levels);
+    }
+    status(await admin.request('/api/stock?view=lookup&reorder=sai'),400);
+    const font=await visitor.request('/fonts/be-vietnam-pro-400.woff');
+    assert.equal(font.status,200);assert.equal(font.headers.get('content-type'),'font/woff');
+  });
   await t.test('V3.9 · Tự nhập LX02 từ thư mục, chờ duyệt khi có dòng về 0',async()=>{
     const route='/api/auto-import',folder=path.join(dir,'LX02 tu nhap'),config=path.join(dir,'import-folder.txt');
     const guest=await cartOwner('auto39');

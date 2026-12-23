@@ -756,7 +756,7 @@ macro_rules! asset {
                 gz.finish().expect("in-memory gzip")
             });
             let cached=headerstr(&headers,"if-none-match").split(',').any(|v|v.trim()==*ETAG || v.trim()=="*");
-            let gzip=!$mime.starts_with("image/") && accepts_gzip(&headers);
+            let gzip=!$mime.starts_with("image/") && !$mime.starts_with("font/") && accepts_gzip(&headers);
             let mut response=secure_headers(Response::new(if cached{Body::empty()}else if gzip{Body::from(GZIP.as_slice())}else{Body::from(RAW)}),&s);
             if cached{*response.status_mut()=StatusCode::NOT_MODIFIED;}
             let h=response.headers_mut();
@@ -775,6 +775,10 @@ asset!(operations,"../public/operations.js","application/javascript; charset=utf
 asset!(js,"../public/app.js","application/javascript; charset=utf-8");
 asset!(login_scene,"../public/login-3d.js","application/javascript; charset=utf-8");
 asset!(login_warehouse,"../public/login-warehouse.webp","image/webp");
+asset!(font_400,"../public/fonts/be-vietnam-pro-400.woff","font/woff");
+asset!(font_500,"../public/fonts/be-vietnam-pro-500.woff","font/woff");
+asset!(font_600,"../public/fonts/be-vietnam-pro-600.woff","font/woff");
+asset!(font_700,"../public/fonts/be-vietnam-pro-700.woff","font/woff");
 asset!(favicon,"../public/app.ico","image/vnd.microsoft.icon");
 asset!(app_icon_192,"../public/app-192.png","image/png");
 asset!(app_icon_512,"../public/app-512.png","image/png");
@@ -850,6 +854,8 @@ async fn main()->std::result::Result<(),Box<dyn std::error::Error>>{
     let routes: Router<AppState> = Router::new().route("/",get(index)).route("/index.html",get(index)).route("/styles.css",get(css)).route("/app.js",get(js)).route("/operations.js",get(operations))
         .route("/login-3d.js",get(login_scene))
         .route("/login-warehouse.webp",get(login_warehouse))
+        .route("/fonts/be-vietnam-pro-400.woff",get(font_400)).route("/fonts/be-vietnam-pro-500.woff",get(font_500))
+        .route("/fonts/be-vietnam-pro-600.woff",get(font_600)).route("/fonts/be-vietnam-pro-700.woff",get(font_700))
         .route("/app.ico",get(favicon)).route("/favicon.ico",get(favicon))
         .route("/app-192.png",get(app_icon_192)).route("/app-512.png",get(app_icon_512))
         .route("/manifest.webmanifest",get(manifest)).route("/push-sw.js",get(push_worker_js)).route("/health",get(health)).route("/api/{*path}",any(api)).fallback(not_found);

@@ -31,6 +31,9 @@ function inventoryOperations(){
     $('vn-time').textContent=time.slice(0,5);
     $('vn-seconds').textContent=time.slice(5);
     $('time-left').textContent=(t<21600||t>=82800?'Vào ca sau ':'Còn ')+fmt(Math.floor(remaining/3600))+':'+fmt(Math.floor(remaining/60)%60)+':'+fmt(remaining%60);
+    const hours=Math.floor(remaining/3600),minutes=Math.floor(remaining/60)%60;
+    const left=(hours?hours+' giờ ':'')+(minutes||!hours?minutes+(hours?'':' phút'):'');
+    $('shift-left').textContent=(t<21600||t>=82800?'Vào ca sau ':'Đến '+(end===52200?'14:30':'23:00')+', còn ')+left.trim();
     if(lastSync&&vnDay.format(new Date())!==dayChecked)checkSync();
   }
   setInterval(updateClock,1000);
@@ -42,7 +45,8 @@ function inventoryOperations(){
     $('sync-summary').textContent=info+(stale?' · Hôm nay chưa cập nhật tồn kho.':' · Đã cập nhật hôm nay.');
     $('last').classList.toggle('stale',stale);
     $('last').title=$('sync-summary').textContent;
-    $('last').textContent=stale?'⚠ Chưa cập nhật LX02 hôm nay':info;
+    $('last').textContent=!lastSync?'Chưa có lịch sử nhập LX02':stale?'Hôm nay chưa nhập LX02, lần cuối '+stamp(lastSync):
+      'LX02 nhập lúc '+vnTime.format(new Date(lastSync)).slice(0,5)+' hôm nay';
     if(stale&&!syncWarned&&tabId==='st')flash('Tồn kho chưa được cập nhật hôm nay.','warn');
     syncWarned=stale;
   }

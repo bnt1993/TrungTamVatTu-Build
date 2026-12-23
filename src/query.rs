@@ -262,8 +262,12 @@ fn forecast_uses_rolling_year_matching_units_and_visible_stock(){
 
 #[test]
 fn level_counts_match_the_reorder_filter(){
-    let db=Connection::open_in_memory().unwrap();
-    db.execute_batch(include_str!("schema.sql")).unwrap();
+    // The balance query needs the columns and functions added at startup.
+    let dir=std::env::temp_dir().join(format!("lx02-levels-{}",rand::random::<u64>()));
+    std::fs::create_dir(&dir).unwrap();
+    let path=dir.join("data.db");
+    data::init(&path).unwrap();
+    let db=data::connect(&path).unwrap();
     db.execute_batch("INSERT INTO stock(material,bin,qty) VALUES('A','1',9),('A','2',5),('A','3',2),('A','4',0),('B','1',7),('B','2',0);
         INSERT INTO material_planning(key,order_type,min_lot_size,reorder_point,part_no) VALUES('A','PD',1,5,'P');").unwrap();
     let get=|level:&str|{
@@ -279,4 +283,6 @@ fn level_counts_match_the_reorder_filter(){
         assert_eq!(found["sum"]["n"],all["levels"][level]);
         assert_eq!(found["rows"].as_array().unwrap().len() as i64,all["levels"][level].as_i64().unwrap());
     }
+    drop(db);
+    std::fs::remove_dir_all(dir).unwrap();
 }

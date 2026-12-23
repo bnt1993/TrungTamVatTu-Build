@@ -1,5 +1,5 @@
 {
-  "revision": "4.0.0-0d4d5eff7b2e0fb2",
+  "revision": "4.0.0-1d4325af3c41e400",
   "files": {
     ".circleci/build.ps1": "89f5e3b45201256d50c708ef0b88d373c105106e11c1dc399023d0e770c572c9",
     ".circleci/config.yml": "cec8b12821fbd14c1bd2c8a84f5c67540e86731fbee8da2cf0ca95dd5001af3c",
@@ -11,10 +11,10 @@
     "RECOVERY-377.md": "24ee6eee2ac16b37a649e65e2a5635fb0bbd343bb4df0f684dc48a9f021c54de",
     "build.rs": "ee72217ec59ceb6401272e8cc8542b2aa67d7944e21d6257cd48ae9ce7860b1e",
     "desktop/Maintenance.cs": "d92578f79cf85f4fc84ec1354595b8d4acc20710d410c53c9a323a9aa911599f",
-    "desktop/Program.cs": "8186027607dfcecc8af670ae0dcf96ba8893e37d330503dceeac2b1032a3260e",
+    "desktop/Program.cs": "fcca0ad5de0105a58476e395553f50a504484938e2b3fb5275bc241fdf4820ee",
     "desktop/Recovery.cs": "cf5883d7833d6ac55e8bde05f17f1286475dc576302ae0edc98b9b8980ca530d",
     "desktop/RequestPreview.cs": "bdf890abcb8649c2ec0875b1ccd9b7c42bde1d0c72187f037a863504f3e99e92",
-    "desktop/TrungTamVatTu.Desktop.csproj": "0e6ed9753854bd3c15a06c807a85f9009d2cb936c279f7ec6fca53a57a02f986",
+    "desktop/TrungTamVatTu.Desktop.csproj": "121c6555d807045d49bf5f8b953e657177829abcfc9a531fc4a7d697fd97fb0c",
     "desktop/WarehouseHost.cs": "cd6520a019a596e5cc93c60fb1399cda7d2af23d24e3c6e420a851ff278f7bb6",
     "desktop/WarehouseLan.cs": "806304f13ebe2e94e9aa739badafd16ca8068b836b428a5e49aa629e97c937cc",
     "desktop/WarehouseSecurity.cs": "28b1b6b98c76450c88f8ca5ebe2b2dc966360dfb1cbf88c28185d816c6c57c70",

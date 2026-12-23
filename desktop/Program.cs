@@ -66,7 +66,8 @@ internal sealed class LocalServer : IDisposable
         if (File.Exists(file))
         {
             using var current = File.OpenRead(file);
-            update = !expected.SequenceEqual(await SHA256.HashDataAsync(current));
+            byte[] installed = await SHA256.HashDataAsync(current);
+            update = !expected.SequenceEqual(installed);
         }
         if (update)
         {

@@ -1,4 +1,17 @@
-# Trung tâm Vật tư 3.8.3 · Windows x64
+# Trung tâm Vật tư 3.9.0 · Windows x64
+
+## Thay đổi trong V3.9.0
+
+- **.NET 10** thay .NET 8 đã hết hỗ trợ. Cập nhật đồng bộ Máy chính và mọi máy trạm. Sao lưu kho trước khi nâng cấp.
+- **Hạn mức đăng nhập** tính riêng cho từng máy trạm EXE. Kết nối không hoạt động 5 phút tự đóng, mỗi IP tối đa 48 kết nối.
+- **Tồn khả dụng** bằng tồn tại Bin trừ các phiếu đang giữ. Phiếu giữ hàng từ lúc gửi đến khi bị hủy, xóa hoặc hoàn trả. Phiếu đã transfer thôi giữ sau lần nhập LX02 tiếp theo có Bin đó. Phiếu tạo trước khi nâng cấp không giữ hàng.
+- **Phiếu lẻ** được máy chủ kiểm tra vượt tồn khả dụng như giỏ. Người gửi vẫn có thể gửi sau khi thấy số tồn mới.
+- **Thủ kho duyệt phiếu của chính mình** phải nhập lý do. Nhật ký ghi thao tác **Tự xác nhận**.
+- **Hạn trả** cho vật tư mượn (tùy chọn), bộ lọc **Mượn quá hạn** và cột Hạn trả trong Excel.
+- **Cần đặt hàng** trong menu Dữ liệu liệt kê vật tư có tồn khả dụng dưới điểm đặt hàng lại, kèm số lượng đề xuất. Dành cho quản trị và Thủ kho toàn kho. Mã có nhiều đơn vị tính được bỏ qua.
+- **Tự nhập LX02 từ thư mục** được bật trên Desktop Máy chính, mục Nhập dữ liệu. Ứng dụng chỉ lấy file mới nhất, mới hơn lần nhập gần nhất. File phải chứa toàn bộ kho. Nếu có dòng sẽ về 0, phiên nhập chờ quản trị hoặc Thủ kho toàn kho duyệt.
+- **Khôi phục bản sao lưu** trong cửa sổ Sao lưu trên Máy chính. Ứng dụng kiểm tra bản sao, lưu trạng thái hiện tại rồi mới thay dữ liệu. Tài khoản và mật khẩu trở về thời điểm của bản sao.
+- CircleCI kiểm thử mọi nhánh. Chỉ nhánh main được ký số.
 
 ## Máy chính nhận kết nối web trực tiếp
 
@@ -85,7 +98,7 @@ Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-377.md) trư�
 
 ## Kiểm tra cục bộ
 
-Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 8.0.428. Chạy `npm ci`, `npm run check`, `cargo test --release --locked` và `npm test`. Lệnh cuối biên dịch máy chủ rồi chạy API với SQLite tạm. Dùng `npm start` để chạy cục bộ tại http://127.0.0.1:31734, nhấn Enter để dừng. Đặt `DB_FILE` trỏ tới cơ sở dữ liệu phát triển riêng nếu cần lưu qua các lần dọn thư mục target.
+Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 10.0.405. Chạy `npm ci`, `npm run check`, `cargo test --release --locked` và `npm test`. Lệnh cuối biên dịch máy chủ rồi chạy API với SQLite tạm. Dùng `npm start` để chạy cục bộ tại http://127.0.0.1:31734, nhấn Enter để dừng. Đặt `DB_FILE` trỏ tới cơ sở dữ liệu phát triển riêng nếu cần lưu qua các lần dọn thư mục target.
 
 ## Các tính năng từ V3.7.3
 
@@ -97,8 +110,8 @@ Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 8.0.428
 
 ## Đóng gói trên CircleCI
 
-- Dự án dùng nhánh main, workflow desktop-379, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
+- Dự án phát hành từ nhánh main, workflow desktop-390, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
 - Chạy kiểm thử khôi phục trên dữ liệu giả, kiểm thử API và Excel, xác minh phiên bản, thử khởi động và chuyển thư mục với hai hồ sơ thử nghiệm.
-- Khi thành công, mở Artifacts → V3.8.3-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
+- Khi thành công, mở Artifacts → V3.9.0-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
 - Để tạo lại cảnh 3D, chạy npm ci rồi npm run build trong login-scene và đối chiếu public/login-3d.js. Cập nhật SHA-256 của các tệp thay đổi trong .circleci/source.json trước khi đẩy lên main.
 - CI ký máy chủ trước khi nhúng vào Desktop và ký EXE trước khi thử khởi động nếu môi trường Windows có chứng chỉ ký mã kèm khóa riêng trong CurrentUser/My và BNT_SIGN_THUMBPRINT. Bật BNT_REQUIRE_SIGNATURE=1 để dừng phát hành khi thiếu chứng chỉ. Nếu không cấu hình, gói chưa ký. Không đưa khóa riêng vào mã nguồn. Ảnh Windows, WebView2 và một số công cụ hệ thống vẫn phụ thuộc môi trường CI.

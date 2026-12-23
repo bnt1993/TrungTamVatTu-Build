@@ -31,7 +31,7 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const {spawn,execFileSync}=require('node:child_process');
     const keyFile=path.join(dir,'vapid.key');
     execFileSync(path.resolve(rustBin),['--generate-web-push-key',keyFile]);
-    child=spawn(path.resolve(rustBin),[],{env:{...process.env,PORT:String(port),HOST:'127.0.0.1',COOKIE_SECURE:'1',APP_ORIGIN:'https://warehouse.example',WEB_PUSH_KEY_FILE:keyFile},stdio:['ignore','pipe','pipe']});
+    child=spawn(path.resolve(rustBin),[],{env:{...process.env,PORT:String(port),HOST:'127.0.0.1',COOKIE_SECURE:'1',APP_ORIGIN:'https://warehouse.example',WEB_PUSH_KEY_FILE:keyFile,LX02_IMPORT_SCAN_MS:'200'},stdio:['ignore','pipe','pipe']});
     let errors='';child.stderr.on('data',b=>errors+=String(b));child.stdout.on('data',()=>{});
     let spawnErr;child.on('error',e=>spawnErr=e);
     let ready=false;for(let i=0;i<150;i++){if(spawnErr||child.exitCode!==null)break;try{const r=await fetch(base+'/health');if(r.ok&&((await r.json()).edition==='rust')){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100));}
@@ -52,7 +52,13 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     }};
   }
   const admin=client(),keeper=client(),scoped=client(),viewer=client(),visitor=client();
-  const post=(c,u,b)=>c.request(u,{method:'POST',body:b});
+  const raw=(c,u,b)=>c.request(u,{method:'POST',body:b});
+  // Like the page, resend a single request once the balance has been shown.
+  const post=async(c,u,b)=>{
+    const r=await raw(c,u,b);
+    return u==='/api/requests'&&b?.action==='create'&&r.status===409&&r.data.available!==undefined
+      ?raw(c,u,{...b,accept_over:true,balance:r.data.available}):r;
+  };
   const login=(c,id,password)=>post(c,'/api/login',{id,password});
   const upload=(c,u,b,extra)=>c.request(u,{method:'POST',bytes:b,extra});
   const status=(r,n)=>{assert.equal(r.status,n,JSON.stringify(r.data));return r.data;};
@@ -1053,7 +1059,8 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const send=(key,qty,extras={})=>post(viewer,route,{client_id:key.repeat(32),items:[{...item,qty}],note:'',...extras});
     add.run(material,bin,'KG',20,'A');
     add.run(material,'0201-Y','EA',30,'B');
-    for(const [key,a,b] of [['2',0,10],['3',10,0]]){
+    // Each accepted cart holds 5, so the free balance drops from 10 to 5 to 0.
+    for(const [key,a,b,free] of [['2',0,10,5],['3',10,0,0]]){
       db.prepare("DELETE FROM stock WHERE material=? AND bin=? AND uom='EA'").run(material,bin);
       add.run(material,bin,'EA',a,a?'X':'Y');
       add.run(material,bin,'EA',b,b?'X':'Y');
@@ -1061,10 +1068,10 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
       assert.equal(lookup.rows.find(r=>r.uom==='EA').bin_qty,10);
       assert.equal(lookup.rows.find(r=>r.uom==='KG').bin_qty,20);
       assert.ok(status(await send(key,5),200).id);
-      assert.deepEqual(status(await send('4',11),200).stock,[10]);
+      assert.deepEqual(status(await send('4',11),200).stock,[free]);
     }
-    assert.deepEqual(status(await send('4',11,{accept_over:true,balances:[12]}),200).stock,[10]);
-    assert.ok(status(await send('4',11,{accept_over:true,balances:[10]}),200).id);
+    assert.deepEqual(status(await send('4',11,{accept_over:true,balances:[12]}),200).stock,[0]);
+    assert.ok(status(await send('4',11,{accept_over:true,balances:[0]}),200).id);
   });
   await t.test('V3.7.4 · Giữ mã giỏ khi xóa dòng đầu, không báo gửi thành công cho giỏ đã xóa',async()=>{
     const route='/api/requests';
@@ -1099,5 +1106,124 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const page=status(await admin.request('/api/requests/list?page=1'),200);
     assert.equal(page.rows.length,50);assert.ok(page.total>=20001);
     assert.equal(status(await keeper.request('/api/requests/inbox?summary=1'),200).requests.length,10);
+  });
+  await t.test('V3.9 · Phiếu giữ tồn, phiếu lẻ kiểm tra vượt tồn và nhả khi có LX02 mới',async()=>{
+    const route='/api/requests',owner=await cartOwner('hold39');
+    const item={material:'V39-H',bin:'0201-H',uom:'EA'};
+    db.prepare("INSERT INTO stock(material,bin,uom,qty) VALUES(?,?,?,10)").run(item.material,item.bin,item.uom);
+    const make=(qty,extra={})=>raw(owner,route,{...item,action:'create',qty,...extra});
+    const free=async()=>{
+      const [r]=status(await owner.request('/api/stock?view=lookup&sap=V39-H'),200).rows;
+      assert.equal(r.bin_qty,10);assert.equal(r.available_qty,10-r.held_qty);
+      return r.available_qty;
+    };
+    const {id}=status(await make(4),200);
+    assert.equal(await free(),6);
+    assert.equal(status(await make(7),409).available,6);
+    status(await make(7,{accept_over:true,balance:10}),409);
+    const over=status(await make(7,{accept_over:true,balance:6}),200);
+    assert.equal(await free(),-1);
+    status(await post(keeper,route,{id:over.id,revision:1,action:'cancel'}),200);
+    assert.equal(await free(),6);
+    status(await post(owner,route,{id,revision:1,action:'transfer_on'}),200);
+    assert.equal(await free(),6);
+    const add=db.prepare("INSERT INTO imports(file,rows,uid,at,scope) VALUES('t',0,'t',?,?)");
+    const at=new Date(Date.now()+1000).toISOString();
+    const added=[add.run(at,'0101').lastInsertRowid];
+    assert.equal(await free(),6);
+    added.push(add.run(at,'0201').lastInsertRowid);
+    assert.equal(await free(),10);
+    for(const key of added)db.prepare('DELETE FROM imports WHERE id=?').run(key);
+  });
+  await t.test('V3.9 · Thủ kho tự duyệt phải nhập lý do',async()=>{
+    const route='/api/requests',item={material:'V39-H',bin:'0201-H',uom:'EA',qty:1};
+    const {id}=status(await post(keeper,route,{...item,action:'create'}),200);
+    const confirm=reason=>post(keeper,route,{id,revision:1,action:'confirm',reason});
+    for(const reason of [undefined,'  ','x'.repeat(501)])assert.equal(status(await confirm(reason),400).self_approval,true);
+    status(await confirm('Ca chỉ có một thủ kho'),200);
+    const [log]=status(await admin.request('/api/request-events?id='+id),200);
+    assert.equal(log.operation,'Tự xác nhận');assert.equal(log.reason,'Ca chỉ có một thủ kho');
+    const cart=status(await post(keeper,route+'/cart',{client_id:'9'.repeat(32),items:[{...item,request_type:'receive'}],note:''}),200).id;
+    const approve=extra=>post(keeper,route+'/confirm-cart',{cart,pending:[[cart,1]],...extra});
+    status(await approve({}),400);
+    status(await approve({reason:'Ca chỉ có một thủ kho'}),200);
+  });
+  await t.test('V3.9 · Hạn trả vật tư mượn và danh sách quá hạn',async()=>{
+    const route='/api/requests',owner=await cartOwner('due39');
+    const day=n=>new Date(Date.now()+(7+n*24)*3600000).toISOString().slice(0,10);
+    const make=(due_date,request_type='loan')=>post(owner,route,{material:'V39-H',bin:'0201-H',uom:'EA',qty:1,action:'create',request_type,due_date});
+    for(const bad of [day(-2),'2099-02-30',5])status(await make(bad),400);
+    const {id}=status(await make(day(3)),200);
+    const plain=status(await make(day(3),'receive'),200).id;
+    const read=async key=>status(await owner.request(route+'?id='+key),200)[0];
+    assert.equal((await read(id)).due_date,day(3));
+    assert.equal((await read(plain)).due_date,null);
+    status(await post(keeper,route,{id,revision:1,action:'confirm'}),200);
+    const overdue=async()=>status(await keeper.request(route+'/list?status=overdue'),200).map(r=>r.id);
+    assert.deepEqual(await overdue(),[]);
+    db.prepare('UPDATE material_requests SET due_date=? WHERE id=?').run(day(-5),id);
+    assert.deepEqual(await overdue(),[id]);
+    const edit=(revision,due_date)=>post(keeper,route,{id,revision,action:'edit',qty:1,due_date});
+    status(await edit(2,day(-4)),400);
+    status(await edit(2,day(-5)),200);
+    status(await edit(3,day(5)),200);
+    assert.deepEqual(await overdue(),[]);
+    status(await post(owner,route,{id,revision:4,action:'receive_loan'}),200);
+    assert.equal((await read(id)).due_date,null);
+  });
+  await t.test('V3.9 · Danh sách cần đặt hàng',async()=>{
+    const stock=db.prepare('INSERT INTO stock(material,bin,uom,qty) VALUES(?,?,?,?)');
+    const plan=db.prepare("INSERT INTO material_planning(key,order_type,min_lot_size,reorder_point,part_no) VALUES(?,'Z1',?,?,'')");
+    for(const line of [['V39-R','0101-A','EA',4],['V39-S','0101-A','EA',50],['V39-U','0101-A','EA',1],['V39-U','0101-A','KG',1]])stock.run(...line);
+    for(const line of [['V39-R',20,10],['V39-S',5,10],['V39-U',5,10]])plan.run(...line);
+    status(await post(keeper,'/api/requests',{action:'create',material:'V39-R',bin:'0101-A',uom:'EA',qty:3}),200);
+    const list=status(await keeper.request('/api/reorder'),200);
+    const line=list.rows.find(r=>r.material==='V39-R');
+    assert.equal(line.available,1);assert.equal(line.held,3);assert.equal(line.suggested,20);assert.equal(line.days,null);
+    assert.ok(!list.rows.some(r=>['V39-S','V39-U'].includes(r.material)));
+    assert.ok(list.skipped>=1);
+    status(await visitor.request('/api/reorder'),401);
+    const guest=await cartOwner('order39');
+    status(await guest.request('/api/reorder'),403);
+    const book=XLSX.read(status(await admin.request('/api/reorder.xlsx'),200),{type:'buffer'});
+    const row=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]]).find(r=>r['Mã SAP']==='V39-R');
+    assert.equal(row['Đề xuất đặt'],20);
+  });
+  await t.test('V3.9 · Tự nhập LX02 từ thư mục, chờ duyệt khi có dòng về 0',async()=>{
+    const route='/api/auto-import',folder=path.join(dir,'LX02 tu nhap'),config=path.join(dir,'import-folder.txt');
+    const guest=await cartOwner('auto39');
+    status(await guest.request(route),403);
+    status(await raw(guest,route,{id:1,action:'approve'}),403);
+    status(await raw(visitor,route,{id:1,action:'approve'}),401);
+    assert.equal(status(await admin.request(route),200).enabled,false);
+    db.exec('DELETE FROM stock');
+    fs.mkdirSync(folder);fs.writeFileSync(config,folder);
+    const wait=async(file,state)=>{
+      for(let i=0;i<100;i++){
+        const r=status(await admin.request(route),200).rows.find(r=>r.file===file);
+        if(r){assert.equal(r.state,state,JSON.stringify(r));return r;}
+        await new Promise(done=>setTimeout(done,100));
+      }
+      assert.fail('Chưa thấy '+file);
+    };
+    const qty=material=>db.prepare('SELECT qty FROM stock WHERE material=?').get(material)?.qty;
+    try{
+      fs.writeFileSync(path.join(folder,'1.xlsx'),mk([row('AUTO-1','0101-A',5),row('AUTO-2','0101-A',3)]));
+      await wait('1.xlsx','done');
+      assert.equal(qty('AUTO-1'),5);
+      assert.equal(db.prepare('SELECT uid FROM imports ORDER BY id DESC LIMIT 1').get().uid,'(tự động)');
+      fs.writeFileSync(path.join(folder,'2.xlsx'),mk([row('AUTO-1','0101-A',7)]));
+      const held=await wait('2.xlsx','pending');
+      assert.equal(held.stats.zeroed,1);
+      assert.equal(qty('AUTO-1'),5);
+      status(await raw(keeper,route,{id:held.id,action:'approve'}),200);
+      assert.equal(qty('AUTO-1'),7);assert.equal(qty('AUTO-2'),0);
+      status(await raw(keeper,route,{id:held.id,action:'approve'}),409);
+      fs.writeFileSync(path.join(folder,'3.xlsx'),'không phải Excel');
+      await wait('3.xlsx','failed');
+      assert.equal(qty('AUTO-1'),7);
+      const info=status(await keeper.request(route),200);
+      assert.equal(info.enabled,true);assert.equal(info.path,undefined);
+    }finally{fs.rmSync(config,{force:true});}
   });
 });

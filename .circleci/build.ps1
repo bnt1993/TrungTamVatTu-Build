@@ -6,7 +6,7 @@ if ($env:CIRCLECI -ne 'true') {
 }
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $root = (Get-Location).Path
-$temp = Join-Path $env:TEMP ("bnt383-" + [guid]::NewGuid().ToString('N'))
+$temp = Join-Path $env:TEMP ("bnt390-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -25,6 +25,8 @@ function Get-VerifiedDownload {
 }
 function Set-ReleaseSignature {
     param([string]$File)
+    # Pull request builds are for testing only and are never signed.
+    if ($env:CIRCLE_BRANCH -ne 'main') { Write-Host 'Test build. Not signed.'; return }
     $thumb = $env:BNT_SIGN_THUMBPRINT
     if (!$thumb) {
         if ($env:BNT_REQUIRE_SIGNATURE -eq '1') { throw 'Missing release certificate' }
@@ -63,20 +65,30 @@ if (!(Get-Command perl.exe -ErrorAction SilentlyContinue) -or !(perl.exe -MIPC::
     Invoke-Checked choco.exe @('install','strawberryperl','--version=5.40.2.1','-y','--no-progress')
 }
 Invoke-Checked perl.exe @('-MIPC::Cmd','-e','exit')
-# Use exactly the SDK whose Windows self-contained runtime was tested.
-if (!(Get-Command dotnet.exe -ErrorAction SilentlyContinue) -or (dotnet.exe --version) -ne '8.0.428') {
+# Use exactly this SDK. The checksum comes from Microsoft's release metadata and
+# the SDK must also carry a valid Microsoft signature.
+$sdkVersion = '10.0.405'
+if (!(Get-Command dotnet.exe -ErrorAction SilentlyContinue) -or (dotnet.exe --version) -ne $sdkVersion) {
     $sdk = Join-Path $temp 'dotnet'
     $archive = Join-Path $temp 'dotnet.zip'
-    Invoke-WebRequest 'https://dotnetcli.blob.core.windows.net/dotnet/Sdk/8.0.428/dotnet-sdk-8.0.428-win-x64.zip' -UseBasicParsing -OutFile $archive
-    if ((Get-FileHash $archive -Algorithm SHA512).Hash -ne 'cce1dc5cfb2c5b73ddd9d3658f6009deb85be3a58dbec44a6dfe3910bb32b044ad2fc6bb28c77aded70c73270a204d207fe790dcb82ffca6c7b42c1335b51c21') {
-        throw 'SDK checksum mismatch'
-    }
+    $index = Join-Path $temp 'dotnet-releases.json'
+    Invoke-WebRequest 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json' -UseBasicParsing -OutFile $index
+    $entry = (Get-Content $index -Raw | ConvertFrom-Json).releases | ForEach-Object { $_.sdks } |
+        Where-Object { $_.version -eq $sdkVersion } | ForEach-Object { $_.files } |
+        Where-Object { $_.name -eq 'dotnet-sdk-win-x64.zip' } | Select-Object -First 1
+    if (!$entry -or $entry.hash -notmatch '^[0-9a-fA-F]{128}$') { throw 'Missing SDK checksum' }
+    Invoke-WebRequest "https://builds.dotnet.microsoft.com/dotnet/Sdk/$sdkVersion/dotnet-sdk-$sdkVersion-win-x64.zip" -UseBasicParsing -OutFile $archive
+    if ((Get-FileHash $archive -Algorithm SHA512).Hash -ne $entry.hash) { throw 'SDK checksum mismatch' }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($archive,$sdk)
+    $signed = Get-AuthenticodeSignature (Join-Path $sdk 'dotnet.exe')
+    if ($signed.Status -ne 'Valid' -or $signed.SignerCertificate.Subject -notmatch 'Microsoft Corporation|\.NET') {
+        throw 'Invalid SDK signature'
+    }
     $env:DOTNET_ROOT = $sdk
     $env:Path = "$sdk;$env:Path"
 }
-if ((dotnet.exe --version) -ne '8.0.428') { throw 'Unexpected .NET SDK' }
+if ((dotnet.exe --version) -ne $sdkVersion) { throw 'Unexpected .NET SDK' }
 Invoke-Checked dotnet.exe @('--list-sdks')
 
 if (!(Get-Command node.exe -ErrorAction SilentlyContinue) -or (node.exe -v) -ne 'v22.24.0') {
@@ -102,7 +114,7 @@ $exe = Join-Path $dist 'TrungTamVatTu.Desktop.exe'
 Set-ReleaseSignature $exe
 foreach ($file in @($env:RUST_SERVER_BIN,$exe)) {
     $meta = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
-    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.8\.3(\.|$)') {
+    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.9\.0(\.|$)') {
         throw "Invalid publisher or version in $file"
     }
 }
@@ -153,4 +165,4 @@ Copy-Item -LiteralPath RECOVERY-377.md -Destination $release
 Copy-Item -LiteralPath docs/HUONG-DAN-377.md -Destination $release
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 "$hash  TrungTamVatTu.Desktop.exe" | Set-Content -Path "$release\SHA256.txt" -Encoding ASCII
-Write-Host "BNT Works Desktop v3.8.3 x64 SHA256 $hash"
+Write-Host "BNT Works Desktop v3.9.0 x64 SHA256 $hash"

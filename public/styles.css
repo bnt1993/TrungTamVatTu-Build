@@ -891,7 +891,7 @@ html:has(#login:not([hidden])){scrollbar-gutter:auto}
 #remove-confirm{color:white;background:#bd253f;border-color:#bd253f}
 #remove-confirm:hover{background:#9e1930}
 
-:is(#data-settings,#photo-settings):not([hidden]){display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px;margin-bottom:14px;border-left:4px solid #7256e9}
+:is(#data-settings,#photo-settings,#import-folder-settings):not([hidden]){display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px;margin-bottom:14px;border-left:4px solid #7256e9}
 .folder-symbol{display:grid;place-items:center;width:46px;height:46px;background:var(--accent-bg);color:var(--accent);border-radius:14px}
 .folder-symbol svg{width:26px;height:26px}
 .folder-details{flex:1 1 380px;min-width:0}
@@ -900,7 +900,7 @@ html:has(#login:not([hidden])){scrollbar-gutter:auto}
 #folder-state{font-size:12px;padding:3px 9px;border-radius:12px;color:var(--muted);background:var(--surface2);font-weight:600}
 #folder-state[data-ok=true]{color:var(--good);background:var(--goodbg)}
 #folder-state[data-ok=false]{color:var(--danger);background:var(--dangerbg)}
-:is(#data-settings,#photo-settings) p{overflow-wrap:anywhere;white-space:normal;margin:5px 0 0;font-size:13px}
+:is(#data-settings,#photo-settings,#import-folder-settings) p{overflow-wrap:anywhere;white-space:normal;margin:5px 0 0;font-size:13px}
 #folder-result:empty{display:none}
 #photo-settings .actions{display:flex;gap:8px;flex-wrap:wrap}
 @media(max-width:640px){.folder-symbol{display:none}#photo-settings .actions{width:100%}#photo-settings button{flex:1}}
@@ -1158,3 +1158,12 @@ dialog.ops-dialog{width:min(750px,94vw);max-width:94vw;max-height:90dvh;overflow
   #u-body td:nth-child(4)::before{content:"Phạm vi Bin · ";color:var(--muted)}
   #u-body .actions{flex-wrap:wrap}
 }
+
+/* V3.9 */
+#import-folder-settings .folder-details{flex:1;min-width:260px}
+#import-folder-settings .actions{display:flex;gap:8px;flex-wrap:wrap}
+#auto-import-rows button{margin-left:6px}
+.loan-due{display:block;margin-top:4px;white-space:normal}
+.loan-due.overdue{color:var(--danger);font-weight:700}
+#due-field{margin-bottom:8px}
+#reorder-rows td:nth-child(2){white-space:normal;min-width:180px}

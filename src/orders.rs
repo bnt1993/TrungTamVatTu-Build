@@ -34,10 +34,13 @@ pub fn create(
         if material.is_empty() || !seen.insert((material.clone(), bin.clone(), uom.clone())) {
             return Err(Error::bad("Mã vật tư bị trống hoặc trùng dòng trong giỏ."));
         }
-        lines.push(
-            json!({"action":"create","material":material,"bin":bin,"uom":uom,
-            "qty":item["qty"],"request_type":item["request_type"],"note":body["note"]}),
-        );
+        let mut line = json!({"action":"create","material":material,"bin":bin,"uom":uom,
+            "qty":item["qty"],"request_type":item["request_type"],"note":body["note"]});
+        // Add the key only when used, so retries from older pages keep their hash.
+        if item["request_type"] == "loan" && !text(body, "due_date").is_empty() {
+            line["due_date"] = body["due_date"].clone();
+        }
+        lines.push(line);
     }
     let hash = sha(json!(lines).to_string().as_bytes());
     let prior = one(
@@ -67,16 +70,13 @@ pub fn create(
     let mut stock = Vec::new();
     let mut over = false;
     for line in &lines {
-        let current = one(
+        let current = crate::planning::available(
             db,
-            "SELECT SUM(qty) qty FROM stock WHERE material=? AND bin=? AND COALESCE(uom,'')=?",
-            &[
-                line["material"].clone(),
-                line["bin"].clone(),
-                line["uom"].clone(),
-            ],
+            &text(line, "material"),
+            &text(line, "bin"),
+            &text(line, "uom"),
         )?;
-        if current["qty"].is_null() {
+        let Some(available) = current else {
             return Err(Error::new(
                 409,
                 format!(
@@ -84,8 +84,7 @@ pub fn create(
                     text(line, "material")
                 ),
             ));
-        }
-        let available = current["qty"].as_f64().unwrap_or(0.);
+        };
         over |= line["qty"].as_f64().unwrap_or(0.) > available;
         stock.push(available);
     }
@@ -210,7 +209,7 @@ pub fn confirm(
         ));
     }
     for row in &pending {
-        apply(&json!({"action":"confirm","id":row[0],"revision":row[1]}))?;
+        apply(&json!({"action":"confirm","id":row[0],"revision":row[1],"reason":body["reason"]}))?;
     }
     Ok(json!({"count":pending.len()}))
 }

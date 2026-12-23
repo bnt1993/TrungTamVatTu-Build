@@ -260,7 +260,7 @@ function inventoryOperations(){
   }
 
   const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
-  const emptyCart=()=>({id:randomId(),items:[],note:''});
+  const emptyCart=()=>({id:randomId(),items:[],note:'',due:''});
   const key=()=> 'lx02-cart-v1-'+JSON.stringify([me.id,me.scope,me.role]);
   let cart,sending=false;
   function updateCartBadge(){
@@ -273,9 +273,9 @@ function inventoryOperations(){
       if(cart.items.length)localStorage.setItem(key(),JSON.stringify(cart));else localStorage.removeItem(key());
     }catch{flash('Trình duyệt không lưu được giỏ. Hãy giữ trang này mở.','warn');}
   }
-  function add(row,qty=1,type=null,note=''){
+  function add(row,qty=1,type=null,note='',due=''){
     if(!enabled()||sending||!rows.includes(row)||$('rows').inert)return;
-    const available=row.bin_qty??row.qty;
+    const available=stockLimit(row);
     const item=cart.items.find(r=>r.material===row.material&&r.bin===row.bin&&r.uom===(row.uom||''));
     if(note&&cart.note&&cart.note!==note)return flash('Giỏ đã có ghi chú chung khác. Hãy sửa ghi chú trong giỏ.','warn');
     if(item){item.qty=Number(item.qty||0)+qty;item.available=available;if(type)item.request_type=type;}
@@ -284,12 +284,14 @@ function inventoryOperations(){
       cart.items.push({material:row.material,bin:row.bin,uom:row.uom||'',available,descr:row.descr,qty,request_type:type||'receive'});
     }
     if(note)cart.note=note;
+    if(due&&type==='loan')cart.due=due;
     saveCart();
     const over=(item?.qty||qty)>available;
-    setTimeout(()=>flash(row.material+' · '+(over?'Số lượng trong giỏ vượt tồn tại Bin.':'Đã thêm vào giỏ'),over?'warn':'success'),0);
+    setTimeout(()=>flash(row.material+' · '+(over?'Số lượng trong giỏ vượt tồn khả dụng tại Bin.':'Đã thêm vào giỏ'),over?'warn':'success'),0);
     return true;
   }
   function summarize(){
+    $('cart-due-field').hidden=!cart.items.some(r=>r.request_type==='loan');
     const totals=new Map();
     cart.items.forEach((r,i)=>{
       const u=r.uom||'ĐV';
@@ -301,12 +303,12 @@ function inventoryOperations(){
     $('cart-send').disabled=sending||!cart.items.length;
   }
   function drawCart(){
-    $('cart-lines').innerHTML=cart.items.map((r,i)=>'<div class="cart-line" data-line="'+i+'"><div><b>'+esc(r.material)+'</b> · Bin '+esc(r.bin)+'<small>'+esc(r.descr||'')+'</small><small>Tồn lúc chọn '+num(r.available)+' '+esc(r.uom)+' <strong class="line-warning"></strong></small></div>'+
+    $('cart-lines').innerHTML=cart.items.map((r,i)=>'<div class="cart-line" data-line="'+i+'"><div><b>'+esc(r.material)+'</b> · Bin '+esc(r.bin)+'<small>'+esc(r.descr||'')+'</small><small>Khả dụng lúc chọn '+num(r.available)+' '+esc(r.uom)+' <strong class="line-warning"></strong></small></div>'+
       '<select aria-label="Loại yêu cầu '+esc(r.material)+'"><option value="receive">Nhận</option><option value="loan" '+(r.request_type==='loan'?'selected':'')+'>Mượn</option></select>'+
       '<div class="step"><button data-delta="-1" aria-label="Giảm">−</button><input type="number" min="0" step="any" required aria-label="Số lượng '+esc(r.material)+'" value="'+esc(r.qty)+'"><button data-delta="1" aria-label="Tăng">+</button></div><button data-remove-line aria-label="Bỏ '+esc(r.material)+'">×</button></div>').join('')||
       '<p>Chọn “+ Giỏ” trên dòng vật tư hoặc “Thêm vào giỏ” trong menu chuột phải.</p>';
-    $('cart-note').value=cart.note;
-    $('cart-lines').inert=$('cart-note').disabled=sending;
+    $('cart-note').value=cart.note;$('cart-due').value=cart.due||'';
+    $('cart-lines').inert=$('cart-note').disabled=$('cart-due').disabled=sending;
     summarize();
   }
   $('cart-open').onclick=()=>{drawCart();$('cart-dialog').showModal();};
@@ -324,15 +326,16 @@ function inventoryOperations(){
     saveCart();drawCart();
   };
   $('cart-note').oninput=e=>{cart.note=e.target.value;saveCart();};
+  $('cart-due').oninput=e=>{cart.due=e.target.value;saveCart();};
   $('cart-send').onclick=async()=>{
     if(!cart.items.length||sending||!me)return;
     const user=me,active=cart;
     if(cart.items.some(r=>!Number.isFinite(r.qty)||r.qty<=0))return message('cart-error','Số lượng từng dòng phải lớn hơn 0.');
     const exceeds=cart.items.some(r=>r.qty>r.available);
-    if(exceeds&&!confirm('Có dòng vượt tồn tại Bin. Vẫn gửi để thủ kho kiểm tra?'))return;
+    if(exceeds&&!confirm('Có dòng vượt tồn khả dụng tại Bin. Vẫn gửi để thủ kho kiểm tra?'))return;
     sending=true;drawCart();message('cart-error');
     try{
-      const result=await send('/api/requests/cart',{client_id:active.id,note:active.note,accept_over:exceeds,balances:active.items.map(r=>r.available),
+      const result=await send('/api/requests/cart',{client_id:active.id,note:active.note,due_date:active.items.some(r=>r.request_type==='loan')?active.due||undefined:undefined,accept_over:exceeds,balances:active.items.map(r=>r.available),
         items:active.items.map(({material,bin,uom,qty,request_type})=>({material,bin,uom,qty,request_type}))});
       if(user!==me||active!==cart)return;
       if(result.stock){
@@ -359,7 +362,7 @@ function inventoryOperations(){
     $('slip-content').innerHTML='<div class="slip-head"><div><strong>'+esc(first.owner_label||first.owner)+'</strong><p>'+esc(stamp(first.created))+' · '+(d.rows.length-pending.length)+'/'+d.rows.length+' dòng đã xử lý</p>'+
       (d.partial?'<b>Chỉ hiển thị các Bin được cấp quyền</b>':'')+(sharedNote?'<p class="slip-note">Ghi chú · '+esc(sharedNote)+'</p>':'')+'</div><canvas aria-label="Mã QR của phiếu"></canvas></div>'+
       '<div class="slip-table"><table><thead><tr><th>Mã SAP</th><th>Bin</th><th>Số lượng</th><th>Loại</th><th>Trạng thái</th></tr></thead><tbody>'+
-      d.rows.map(r=>'<tr><td>'+esc(r.material)+'</td><td>'+esc(r.bin)+'</td><td>'+num(r.qty)+' '+esc(r.uom)+'</td><td>'+(r.request_type==='loan'?'Mượn':'Nhận')+'</td><td>'+esc(requestLabels[requestState(r)])+'</td></tr>'+
+      d.rows.map(r=>'<tr><td>'+esc(r.material)+'</td><td>'+esc(r.bin)+'</td><td>'+num(r.qty)+' '+esc(r.uom)+'</td><td>'+(r.request_type==='loan'?'Mượn'+(r.due_date?'<br><small>Hạn trả '+esc(dateVN(r.due_date))+'</small>':''):'Nhận')+'</td><td>'+esc(requestLabels[requestState(r)])+'</td></tr>'+
       (r.deleted_by?'<tr><td colspan="5" class="slip-note">Lý do xóa · '+esc(r.delete_reason)+'</td></tr>':'')+
       (!sharedNote&&r.note?'<tr><td colspan="5" class="slip-note">'+esc(r.note)+'</td></tr>':'')).join('')+
       '</tbody></table></div><div class="signatures"><span>Người nhận</span><span>Thủ kho</span></div>';
@@ -405,9 +408,14 @@ function inventoryOperations(){
   $('slip-print').onclick=()=>window.print();
   $('slip-approve').onclick=()=>busy($('slip-approve'),async()=>{
     const current=documentData;
-    if(!current?.approve||!confirm('Xác nhận tất cả các dòng chờ trong phiếu '+current.number+'?'))return;
+    if(!current?.approve)return;
+    let reason;
+    if(current.rows.some(r=>requestState(r)==='pending'&&r.owner===me.id)){
+      reason=prompt('Phiếu '+current.number+' là của bạn. Nhập lý do tự duyệt:')?.trim();
+      if(!reason)return;
+    }else if(!confirm('Xác nhận tất cả các dòng chờ trong phiếu '+current.number+'?'))return;
     try{
-      const result=await send('/api/requests/confirm-cart',{cart:current.cart,pending:pendingRows(current)});
+      const result=await send('/api/requests/confirm-cart',{cart:current.cart,pending:pendingRows(current),reason});
       if(slip.open&&slipId)await openSlip(slipId,true);
       if(['inbox','requests'].includes(tabId))refreshRequests(tabId);
       flash('Đã xác nhận '+result.count+' dòng · '+current.number);
@@ -434,7 +442,7 @@ function inventoryOperations(){
     clearTimeout(heartbeat);controller?.abort();controller=null;
     lastSync='';syncWarned=false;hintInput=null;hintRows=[];sheet=[];toast.hidden=true;
     for(const id of ['cart-lines','online-list','stock-hints','slip-content','excel-preview','cart-error','sync-summary'])$(id).replaceChildren();
-    $('cart-note').value='';$('excel-column').replaceChildren();
+    $('cart-note').value=$('cart-due').value='';$('excel-column').replaceChildren();
   }
   return {start,stop,tabChanged,notify,stock,enabled,add,hideQuick,hidePhoto,slipButton,updateSlip};
 }

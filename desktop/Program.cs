@@ -242,7 +242,19 @@ internal sealed partial class InventoryWindow : Form
             if (message == "choose-photo-folder" && local && !choosingPhotoFolder && !choosingData)
             {
                 choosingPhotoFolder = true;
-                BeginInvoke(new Action(async () => await SelectPhotoFolderAsync(core, serverUrl)));
+                BeginInvoke(new Action(async () => await SelectFolderAsync(core, serverUrl, false)));
+                return;
+            }
+            if (message == "choose-import-folder" && local && !choosingPhotoFolder && !choosingData)
+            {
+                choosingPhotoFolder = true;
+                BeginInvoke(new Action(async () => await SelectFolderAsync(core, serverUrl, true)));
+                return;
+            }
+            if (message == "clear-import-folder" && local && !choosingPhotoFolder && !choosingData)
+            {
+                choosingPhotoFolder = true;
+                BeginInvoke(new Action(async () => await ClearImportFolderAsync(core, serverUrl)));
                 return;
             }
             if (message == "end-inbox") { preview.Dismiss(); return; }
@@ -292,22 +304,42 @@ internal sealed partial class InventoryWindow : Form
         return sid;
     }
 
-    async Task SelectPhotoFolderAsync(CoreWebView2 core, Uri serverUrl)
+    async Task ClearImportFolderAsync(CoreWebView2 core, Uri serverUrl)
+    {
+        string result = "cleared";
+        try
+        {
+            await AdminSession(core, serverUrl, true);
+            File.Delete(Path.Combine(home, "import-folder.txt"));
+        }
+        catch (UnauthorizedAccessException) { result = "denied"; }
+        catch (Exception) { result = "failed"; }
+        finally
+        {
+            choosingPhotoFolder = false;
+            if (!stopping && !IsDisposed && !view.IsDisposed)
+                core.PostWebMessageAsString("import-folder:" + result);
+        }
+    }
+
+    // Photos can be set by any administrator. The LX02 folder changes stock
+    // for the whole warehouse, so it needs an administrator without a scope.
+    async Task SelectFolderAsync(CoreWebView2 core, Uri serverUrl, bool imports)
     {
         string result = "cancelled";
         try
         {
-            string current = await AdminSession(core, serverUrl);
+            string current = await AdminSession(core, serverUrl, imports);
             using var picker = new FolderBrowserDialog {
-                Description = "Chọn thư mục ảnh theo mã SAP dùng chung cho các máy trạm",
+                Description = imports ? "Chọn thư mục chứa file LX02 xuất từ SAP" : "Chọn thư mục ảnh theo mã SAP dùng chung cho các máy trạm",
                 UseDescriptionForTitle = true
             };
             if (picker.ShowDialog(this) != DialogResult.OK) return;
             string selected = picker.SelectedPath;
             if (!Path.IsPathFullyQualified(selected)) throw new IOException();
             await Task.Run(() => Directory.EnumerateFileSystemEntries(selected).FirstOrDefault());
-            if (current != await AdminSession(core, serverUrl)) throw new UnauthorizedAccessException();
-            string file = Path.Combine(home, "photo-folder.txt");
+            if (current != await AdminSession(core, serverUrl, imports)) throw new UnauthorizedAccessException();
+            string file = Path.Combine(home, imports ? "import-folder.txt" : "photo-folder.txt");
             string part = file + "." + Guid.NewGuid().ToString("N");
             try
             {
@@ -323,7 +355,7 @@ internal sealed partial class InventoryWindow : Form
         {
             choosingPhotoFolder = false;
             if (!stopping && !IsDisposed && !view.IsDisposed)
-                core.PostWebMessageAsString("photo-folder:" + result);
+                core.PostWebMessageAsString((imports ? "import-folder:" : "photo-folder:") + result);
         }
     }
 
@@ -338,7 +370,7 @@ internal sealed partial class InventoryWindow : Form
         test = smoke;
         Result = test ? 1 : 0;
         config = Path.Combine(home, "connection.txt");
-        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.8.3";
+        Text = "Trung tâm Vật tư  ·  BNT Works  ·  V3.9.0";
         Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         MinimumSize = new Size(740, 540);
         Size = new Size(1280, 840);
@@ -491,7 +523,7 @@ internal sealed partial class InventoryWindow : Form
     {
         using var box = new Form
         {
-            Text = "Kết nối kho vật tư · V3.8.3", Font = new Font("Segoe UI", 10),
+            Text = "Kết nối kho vật tư · V3.9.0", Font = new Font("Segoe UI", 10),
             ClientSize = new Size(568, 534), AutoScroll = true, StartPosition = FormStartPosition.CenterParent,
             FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
         };
@@ -675,7 +707,7 @@ internal sealed partial class InventoryWindow : Form
                     throw new IOException("Missing automatic backups");
             }
             var core = view.CoreWebView2;
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.8.3';");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryDesktopVersion='3.9.0';");
             if (local) await core.AddScriptToExecuteOnDocumentCreatedAsync("window.inventoryPhotoPicker=true;window.inventoryDataPicker=true;");
             if (!local)
             {
@@ -684,7 +716,7 @@ internal sealed partial class InventoryWindow : Form
                 try
                 {
                     using var info = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync(new Uri(url, "/health")));
-                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.8.3")
+                    if (!info.RootElement.TryGetProperty("version", out var version) || version.GetString() != "3.9.0")
                         Text += " · Máy chủ khác phiên bản, hãy cập nhật";
                 }
                 catch (Exception) { Text += " · Chưa xác định được phiên bản máy chủ"; }

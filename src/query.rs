@@ -102,12 +102,17 @@ pub fn stock(db:&Connection,qv:&Q,scope:&str,prices:bool)->Result<Value>{
     one(db,&format!("SELECT COUNT(*) n,COUNT(DISTINCT material) m,COUNT(DISTINCT bin) bins,COALESCE(SUM(CASE WHEN qty>0 AND gr<>'' AND gr<=? THEN 1 ELSE 0 END),0) old,COALESCE(SUM(CASE WHEN qty<=0 THEN 1 ELSE 0 END),0) nonpositive,COALESCE(SUM(CASE WHEN qty>0 THEN 1 ELSE 0 END),0) positive FROM stock {w}"),&ba)?
     };
     let size=size(q(qv,"size"),&[25,50,100,200],50);let page=page(n(&sum,"n"),size,q(qv,"page"));let mut b=a.clone();b.extend(sort_args);b.extend([json!(size),json!((n(&page,"page")-1)*size)]);
+    let held=crate::planning::held_sql("stock.material","stock.bin","COALESCE(stock.uom,'')");
     let mut rs=rows(db,&format!(
         "SELECT {},p.order_type,p.min_lot_size,p.reorder_point,p.part_no{price}, \
          (SELECT SUM(b.qty) FROM stock b WHERE b.material=stock.material AND b.bin=stock.bin \
-          AND COALESCE(b.uom,'')=COALESCE(stock.uom,'')) AS bin_qty FROM stock \
+          AND COALESCE(b.uom,'')=COALESCE(stock.uom,'')) AS bin_qty,{held} AS held_qty FROM stock \
          {PLANNING_JOIN} {join} {w} {order} LIMIT ? OFFSET ?",STOCK.join(",")
     ),&b)?;
+    // Same rounding as planning::available, so the client can echo the balance.
+    for r in &mut rs{
+        r["available_qty"]=r["bin_qty"].as_f64().map(|q|json!(crate::planning::free(q,r["held_qty"].as_f64().unwrap_or(0.)))).unwrap_or(Value::Null);
+    }
     let map=machine_index(db,&rs,scope)?;for r in &mut rs{if let Some(m)=map.get(&text(r,"material")){r["machineCount"]=m["n"].clone();r["machines"]=json!(text(m,"codes").split(", ").take(2).collect::<Vec<_>>());}else{r["machineCount"]=json!(0);r["machines"]=json!([]);}}
     if lookup {return Ok(json!({"rows":rs,"sum":sum,"size":size,"page":page["page"],"pages":page["pages"],"last":data::latest(db)?}))}
     let units=rows(db,&format!("SELECT COALESCE(NULLIF(uom,''),'—') uom,SUM(qty) qty FROM stock {w} GROUP BY COALESCE(NULLIF(uom,''),'—') ORDER BY uom LIMIT 501"),&a)?;

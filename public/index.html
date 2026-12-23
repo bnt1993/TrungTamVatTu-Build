@@ -119,6 +119,7 @@
           <div class="header-panel nav-list" id="data-links">
             <strong class="nav-caption">Dữ liệu</strong>
             <button type="button" data-t="set" data-r="admin,keeper"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M6 9 12 3 18 9M4 15V20H20V15"/></svg>Nhập dữ liệu</button>
+            <button type="button" data-t="reorder" data-r="admin,keeper" data-global="1"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M2 20h20M19 3v6m-3-3 3 3 3-3"/></svg>Cần đặt hàng</button>
             <button type="button" data-t="database" data-r="admin,keeper"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6A8 3.5 0 1 0 20 6A8 3.5 0 1 0 4 6M4 6V18A8 3.5 0 0 0 20 18V6M4 12A8 3.5 0 0 0 20 12"/></svg>Database</button>
           </div>
         </div>
@@ -165,8 +166,8 @@
   </div>
 </section>
 <section id="inbox" hidden><div class="page-heading"><h1>Yêu cầu</h1><div class="actions"><button type="button" id="push-toggle" aria-pressed="false">Bật thông báo Android</button><a class="button" id="request-export" href="/api/requests/list.xlsx">Xuất Excel</a></div></div>
-<button type="button" id="own-requests" class="compact">Phiếu của tôi</button><p id="push-message" class="message" role="status"></p>
-<div class="surface request-list-panel"><button id="mobile-request-filters" class="mobile-disclosure" type="button" aria-controls="request-filters" aria-expanded="false">Bộ lọc yêu cầu <span aria-hidden="true">▾</span></button><div class="request-filters mobile-collapsible" id="request-filters"><div><label for="rq-from">Từ ngày</label><input type="date" id="rq-from"></div><div><label for="rq-to">Đến ngày</label><input type="date" id="rq-to"></div><div><label for="rq-id">ID yêu cầu hoặc tài khoản</label><input id="rq-id" placeholder="ID, G1, LX02-G1"></div><div><label for="rq-sap">Mã SAP</label><input id="rq-sap"></div><div><label for="rq-status">Trạng thái</label><select id="rq-status"><option value="">Tất cả</option><option value="pending">Chờ xác nhận</option><option value="confirmed">Đã xác nhận</option><option value="loaned">Đang mượn</option><option value="returned">Đã hoàn trả</option><option value="cancelled">Đã hủy</option><option value="deleted">Đã xóa</option></select></div><div><label for="rq-type">Loại yêu cầu</label><select id="rq-type"><option value="">Tất cả</option><option value="receive">Nhận</option><option value="loan">Mượn</option></select></div><div><label for="rq-transfer">Transfer</label><select id="rq-transfer"><option value="">Tất cả</option><option value="pending">Chưa transfer</option><option value="done">Đã transfer</option></select></div><div><label for="rq-search">Tìm kiếm</label><input type="search" id="rq-search" placeholder="ID, vật tư, bin, đơn vị…"></div></div><p id="request-count" class="muted" role="status"></p><p id="request-action-message" class="message" role="status"></p><div id="keeper-list"></div><div class="rq-pages" id="inbox-pages" hidden><button type="button">Trước</button><span aria-live="polite"></span><button type="button">Sau</button></div></div></section>
+<button type="button" id="own-requests" class="compact">Phiếu của tôi</button> <button type="button" id="overdue-loans" class="compact">Mượn quá hạn</button><p id="push-message" class="message" role="status"></p>
+<div class="surface request-list-panel"><button id="mobile-request-filters" class="mobile-disclosure" type="button" aria-controls="request-filters" aria-expanded="false">Bộ lọc yêu cầu <span aria-hidden="true">▾</span></button><div class="request-filters mobile-collapsible" id="request-filters"><div><label for="rq-from">Từ ngày</label><input type="date" id="rq-from"></div><div><label for="rq-to">Đến ngày</label><input type="date" id="rq-to"></div><div><label for="rq-id">ID yêu cầu hoặc tài khoản</label><input id="rq-id" placeholder="ID, G1, LX02-G1"></div><div><label for="rq-sap">Mã SAP</label><input id="rq-sap"></div><div><label for="rq-status">Trạng thái</label><select id="rq-status"><option value="">Tất cả</option><option value="pending">Chờ xác nhận</option><option value="confirmed">Đã xác nhận</option><option value="loaned">Đang mượn</option><option value="overdue">Mượn quá hạn</option><option value="returned">Đã hoàn trả</option><option value="cancelled">Đã hủy</option><option value="deleted">Đã xóa</option></select></div><div><label for="rq-type">Loại yêu cầu</label><select id="rq-type"><option value="">Tất cả</option><option value="receive">Nhận</option><option value="loan">Mượn</option></select></div><div><label for="rq-transfer">Transfer</label><select id="rq-transfer"><option value="">Tất cả</option><option value="pending">Chưa transfer</option><option value="done">Đã transfer</option></select></div><div><label for="rq-search">Tìm kiếm</label><input type="search" id="rq-search" placeholder="ID, vật tư, bin, đơn vị…"></div></div><p id="request-count" class="muted" role="status"></p><p id="request-action-message" class="message" role="status"></p><div id="keeper-list"></div><div class="rq-pages" id="inbox-pages" hidden><button type="button">Trước</button><span aria-live="polite"></span><button type="button">Sau</button></div></div></section>
 <aside id="request-notice" hidden role="status"><strong></strong><ol id="pending-preview"></ol><button type="button" class="primary">Xem tất cả</button> <button type="button" id="dismiss-preview">Đóng</button></aside>
 <div id="copy-status" role="status" aria-live="polite"></div>
 <div id="material-menu" hidden>
@@ -191,19 +192,20 @@
       <dl class="quantity-facts">
         <div><dt>Vị trí Bin</dt><dd id="quantity-bin"></dd></div>
         <div><dt>ĐVT</dt><dd id="quantity-unit"></dd></div>
-        <div id="quantity-on-hand" hidden><dt>Tồn tại Bin này</dt><dd id="quantity-stock"></dd></div>
+        <div id="quantity-on-hand" hidden><dt>Khả dụng tại Bin</dt><dd id="quantity-stock"></dd></div>
       </dl>
     </div>
     <div class="request-fields">
       <div><label for="request-type">Loại yêu cầu</label><select id="request-type"><option value="receive">Nhận</option><option value="loan">Mượn</option></select></div>
       <div><label for="request-qty">Số lượng yêu cầu</label><input id="request-qty" type="number" step="any" required aria-describedby="quantity-error"></div>
     </div>
+    <div id="due-field" hidden><label for="request-due">Hạn trả <span class="muted">(tùy chọn)</span></label><input type="date" id="request-due"></div>
     <label for="request-note">Ghi chú <span class="muted">(tùy chọn)</span></label>
     <textarea id="request-note" rows="2" maxlength="500" placeholder="Mục đích sử dụng hoặc ngày dự kiến trả…"></textarea>
     <div id="keeper-reason" hidden>
       <p id="action-summary"></p>
       <div id="delete-fields" hidden>
-        <label for="delete-reason">Lý do xóa (bắt buộc)</label>
+        <label for="delete-reason" id="reason-label">Lý do xóa (bắt buộc)</label>
         <textarea id="delete-reason" maxlength="500" rows="3" disabled placeholder="Người yêu cầu sẽ thấy nội dung này trong lịch sử."></textarea>
       </div>
     </div>
@@ -319,6 +321,13 @@
         <p class="muted usage-note">BM No được đối chiếu theo MATERIAL. Không có khóa chung để xác nhận máy cho từng giao dịch SAP; dữ liệu hai nguồn được hiển thị riêng.</p></section>
       </div>
     </section>
+    <section id="reorder" hidden>
+      <div class="page-heading"><div><h1>Cần đặt hàng</h1><p class="muted">Vật tư có tồn khả dụng dưới điểm đặt hàng lại. Tồn khả dụng là tồn SAP trừ số lượng các phiếu đang giữ.</p></div><div class="actions"><button type="button" id="reorder-refresh">Làm mới</button><a class="button primary" href="/api/reorder.xlsx" download>Xuất Excel</a></div></div>
+      <div class="surface history-panel">
+        <p id="reorder-summary" class="muted" role="status"></p><p id="reorder-msg" class="message" role="status"></p>
+        <div class="table-scroll"><table><thead><tr><th>Mã SAP</th><th>Tên vật tư</th><th class="num">Tồn SAP</th><th class="num">Đang giữ</th><th class="num">Khả dụng</th><th class="num">Điểm đặt lại</th><th class="num">Đề xuất đặt</th><th class="num">Dùng/tháng</th><th class="num">Còn dùng</th></tr></thead><tbody id="reorder-rows"></tbody></table></div>
+      </div>
+    </section>
     <section id="set" hidden>
       <div class="page-heading"><div><h1>Nhập dữ liệu</h1><p class="muted">Mỗi nguồn tối đa 10 tệp, 30 MB/tệp, tổng cộng 60 MB và 150.000 dòng mỗi lượt.</p></div><div class="actions"><button id="sources-refresh" type="button">Làm mới trạng thái</button><button id="import-all" class="primary" type="button">Nhập các tệp đã chọn</button></div></div>
       <p id="sources-msg" class="message" role="status"></p>
@@ -340,6 +349,16 @@
           <p class="message" id="folder-result" role="status"></p>
         </div>
         <div class="actions"><button id="check-photo-folder" type="button">Kiểm tra lại</button><button id="choose-photo-folder" type="button" class="primary" hidden>Chọn thư mục</button></div>
+      </section>
+      <section id="import-folder-settings" class="surface" aria-labelledby="import-folder-title" hidden>
+        <div class="folder-details">
+          <div class="folder-heading"><h2 id="import-folder-title">Tự nhập LX02 từ thư mục</h2><span id="import-folder-state" role="status"></span></div>
+          <p id="import-folder-path" class="code" hidden></p>
+          <p class="muted">Ứng dụng kiểm tra mỗi phút và chỉ lấy file Excel mới nhất, mới hơn lần nhập gần nhất. Nếu có dòng sẽ về 0, phiên nhập chờ duyệt.</p>
+          <p class="message" id="import-folder-msg" role="status"></p>
+          <div id="auto-import-rows"></div>
+        </div>
+        <div class="actions"><button type="button" id="check-import-folder">Kiểm tra lại</button><button type="button" id="clear-import-folder" hidden>Tắt</button><button type="button" id="choose-import-folder" class="primary" hidden>Chọn thư mục</button></div>
       </section>
       <div class="import-grid">
         <section class="surface import-task" id="stock-import">
@@ -479,6 +498,7 @@
 <dialog id="cart-dialog" class="ops-dialog" aria-labelledby="cart-title">
   <div class="dialog-header"><h2 id="cart-title">Giỏ yêu cầu vật tư</h2><button data-close="cart-dialog" aria-label="Đóng">×</button></div>
   <div id="cart-lines"></div>
+  <div id="cart-due-field" hidden><label for="cart-due">Hạn trả cho các dòng mượn <span class="muted">(tùy chọn)</span></label><input type="date" id="cart-due"></div>
   <label for="cart-note">Ghi chú chung</label><textarea id="cart-note" rows="2" maxlength="500"></textarea>
   <p id="cart-summary" role="status"></p><p class="message" id="cart-error" role="alert"></p>
   <div class="dialog-actions"><button data-close="cart-dialog">Tiếp tục chọn</button><button id="cart-send" class="primary">Gửi cả giỏ</button></div>

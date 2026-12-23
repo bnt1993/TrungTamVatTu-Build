@@ -40,8 +40,10 @@ internal sealed partial class InventoryWindow
             list.Columns.Add("Dung lượng",111);
             var refresh = new Button { Left = 18, Top = 381, Width = 145, Height = 34, Text = "Làm mới" };
             var export = new Button { Left = 180, Top = 381, Width = 156, Height = 34, Text = "Lưu bản chọn…" };
+            var restore = new Button { Left = 350, Top = 381, Width = 180, Height = 34, Text = "Khôi phục bản chọn…" };
+            string? chosen = null;
             var close = new Button { Left = 545, Top = 381, Width = 103, Height = 34, Text = "Đóng", DialogResult = DialogResult.Cancel };
-            box.Controls.AddRange(new Control[]{cycle,save,run,dir,list,refresh,export,close,
+            box.Controls.AddRange(new Control[]{cycle,save,run,dir,list,refresh,export,restore,close,
                 new Label { Left=18, Top=17, Width=164, Text="Chu kỳ sao lưu (giờ)" },
                 new Label { Left=18, Top=52, Width=644, Text="Sao lưu khi ứng dụng chạy. Bản tự động luân phiên theo ngày, tuần và tháng." }});
             box.CancelButton = close;
@@ -81,8 +83,23 @@ internal sealed partial class InventoryWindow
                 }
                 catch(Exception ex){MessageBox.Show(box,ex.Message);}
             };
+            restore.Click += async (_,_)=>{
+                if(copying){MessageBox.Show(box,"Đang tạo bản sao.");return;}
+                if(list.SelectedItems.Count!=1){MessageBox.Show(box,"Vui lòng chọn một bản sao.");return;}
+                string src=(string)list.SelectedItems[0].Tag!;
+                if(MessageBox.Show(box,$"Khôi phục toàn bộ kho về bản {Path.GetFileName(src)}, lưu lúc {File.GetLastWriteTime(src):dd/MM/yyyy HH:mm}?\n\n"+
+                    "Mọi phiếu, tồn kho, tài khoản và mật khẩu thay đổi sau thời điểm đó sẽ mất khỏi kho đang dùng. Tài khoản đã khóa hoặc xóa sau đó có thể hoạt động lại. "+
+                    "Các máy trạm sẽ mất kết nối và mọi người phải đăng nhập lại.\n\nỨng dụng tự sao lưu trạng thái hiện tại trước khi khôi phục.",
+                    "Khôi phục kho",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                try {
+                    if (session != await AdminSession(view.CoreWebView2,backupOrigin,true)) throw new UnauthorizedAccessException();
+                    chosen=src;box.Close();
+                }
+                catch(Exception ex){MessageBox.Show(box,ex.Message);}
+            };
             RefreshList();
             box.ShowDialog(this);
+            if (chosen != null) await RestoreBackupAsync(chosen);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or HttpRequestException)
         { MessageBox.Show(this,"Cần đăng nhập quản trị toàn kho trên máy lưu dữ liệu.","Quản lý sao lưu"); }
@@ -95,7 +112,7 @@ internal sealed partial class InventoryWindow
         const string builds = "https://github.com/bnt1993/TrungTamVatTu-Build/commits/main/";
         string installed = typeof(InventoryWindow).Assembly.GetName().Version!.ToString(3);
         string prompt = $"Đang dùng V{installed}. Mở danh sách bản dựng trên GitHub?\n\n" +
-            "Đăng nhập bằng tài khoản có quyền. Chọn dấu kiểm xanh của bản mới, mở chi tiết windows-x64 trên CircleCI rồi chọn Artifacts.\n\n" +
+            "Đăng nhập bằng tài khoản có quyền. Chọn dấu kiểm xanh của bản mới trên nhánh main, mở chi tiết windows-x64 trên CircleCI rồi chọn Artifacts.\n\n" +
             "Đối chiếu SHA256.txt và sao lưu kho trước khi cập nhật đồng bộ máy chính, máy trạm.";
         if (MessageBox.Show(this, prompt, "Cập nhật qua CircleCI", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
         try { Process.Start(new ProcessStartInfo(builds) { UseShellExecute = true }); }

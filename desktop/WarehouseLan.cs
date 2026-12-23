@@ -290,10 +290,40 @@ internal sealed class WarehouseLan : IDisposable
         }
     }
 
+    // Request streams send a keep-alive every 15 seconds, so only abandoned
+    // connections stay quiet this long. The browser engine reconnects itself.
+    static readonly TimeSpan Idle = TimeSpan.FromMinutes(5);
+    const int PerAddress = 48;
+    readonly System.Collections.Concurrent.ConcurrentDictionary<IPAddress, int> open = new();
+
+    // The warehouse service sees a separate loopback address for each station,
+    // so failed sign-ins on one station do not block the others.
+    // Keep the mapping identical to station_address in src/lan.rs.
+    internal static IPAddress StationAddress(IPAddress ip)
+    {
+        if (IPAddress.IsLoopback(ip)) return ip;
+        var b = ip.GetAddressBytes();
+        var mapped = new IPAddress(new byte[] { 127, b[1], b[2], b[3] });
+        return mapped.Equals(Loop) ? new IPAddress(new byte[] { 127, 0, 0, 2 }) : mapped;
+    }
+
+    static async Task Pump(Stream from, Stream to, CancellationTokenSource idle)
+    {
+        var buffer = new byte[32768];
+        int size;
+        while ((size = await from.ReadAsync(buffer, idle.Token)) > 0)
+        {
+            idle.CancelAfter(Idle);
+            await to.WriteAsync(buffer.AsMemory(0, size), idle.Token);
+            idle.CancelAfter(Idle);
+        }
+    }
+
     static async Task Relay(Stream a, Stream b, CancellationToken ct)
     {
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Task send = a.CopyToAsync(b, cancel.Token), receive = b.CopyToAsync(a, cancel.Token);
+        cancel.CancelAfter(Idle);
+        Task send = Pump(a, b, cancel), receive = Pump(b, a, cancel);
         await Task.WhenAny(send, receive);
         cancel.Cancel();
         await Task.WhenAll(send, receive);
@@ -410,6 +440,7 @@ internal sealed class WarehouseLan : IDisposable
 
     async Task Handle(TcpClient incoming, CancellationToken ct)
     {
+        IPAddress? counted = null;
         using (incoming)
         try
         {
@@ -429,6 +460,8 @@ internal sealed class WarehouseLan : IDisposable
                 if (!IPAddress.IsLoopback(local) || !IPAddress.IsLoopback(ip)) return;
             }
             else if (!Private(local) || !Private(ip)) return;
+            counted = ip;
+            if (open.AddOrUpdate(ip, 1, (_, n) => n + 1) > PerAddress) return;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(6000);
             if (server?.TlsReceiver == null)
@@ -448,12 +481,16 @@ internal sealed class WarehouseLan : IDisposable
                 EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
             }, timeout.Token);
             if (!secure.NegotiatedApplicationProtocol.Equals(AppProtocol) || server?.Running == false) return;
-            using var upstream = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
+            using var upstream = new TcpClient(new IPEndPoint(StationAddress(ip), 0)) { NoDelay = true };
             await upstream.ConnectAsync(Loop, backend, timeout.Token);
             await Relay(secure, upstream.GetStream(), ct);
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or AuthenticationException or SocketException or ObjectDisposedException) { }
-        finally { capacity.Release(); }
+        finally
+        {
+            if (counted != null) open.AddOrUpdate(counted, 0, (_, n) => n - 1);
+            capacity.Release();
+        }
     }
 
     public void Dispose()
@@ -516,6 +553,11 @@ internal sealed class WarehouseLan : IDisposable
             if (!sample.Equals(DirectAddress(text))) throw new IOException("Direct address parsing failed");
         foreach (var text in new[] { "10.0.0.1:80", "8.8.8.8", "127.0.0.1", "10.1", "10.0.0.1/x", "user@10.0.0.1", "10.0.0.256" })
             if (DirectAddress(text) != null) throw new IOException("Accepted invalid IP");
+        if (StationAddress(sample).ToString() != "127.12.34.56" || StationAddress(IPAddress.Parse("10.0.0.1")).Equals(Loop) ||
+            !StationAddress(Loop).Equals(Loop)) throw new IOException("Station address mapping failed");
+        // Windows must accept a mapped loopback source address.
+        using (var mapped = new TcpClient(new IPEndPoint(StationAddress(sample), 0)))
+            await mapped.ConnectAsync(Loop, new Uri(LocalServer.TestAddress).Port);
         if (host.BrowserAddress != "http://127.0.0.1:3000") throw new IOException("Missing browser URL");
         // An idle browser tab must not block other clients.
         using (var idle = new TcpClient(AddressFamily.InterNetwork))

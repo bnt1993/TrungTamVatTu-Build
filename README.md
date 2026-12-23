@@ -1,4 +1,12 @@
-# Trung tâm Vật tư 4.0.0 · Windows x64
+# Trung tâm Vật tư 4.1.0 · Windows x64
+
+## Thay đổi trong V4.1.0
+
+- **Menu thu gọn được.** Bấm nút ở đầu menu để thu menu còn các biểu tượng. Ứng dụng nhớ lựa chọn trên từng máy.
+- **Khung chi tiết đổi được độ rộng.** Kéo vạch giữa bảng và khung chi tiết từ 320 đến 640 px, bấm đúp để về mặc định. Ảnh vật tư tự lớn theo.
+- **Một bộ chuẩn cho mọi trang:** 6 cỡ chữ, 3 độ đậm, nút cao 40 px, nút trong bảng cao 32 px, trên điện thoại cao 48 px.
+- **Trang Yêu cầu** có bộ lọc trong một hàng, nút Xóa lọc và cột Thao tác luôn nằm trong tầm nhìn.
+- Nút chuyển trang và nút Xóa lọc dùng chung một kiểu và một vị trí trên các trang.
 
 ## Thay đổi trong V4.0.0
 
@@ -120,6 +128,6 @@ Dùng Node.js 22.24.0, Rust 1.100.1 MSVC, Windows SDK, Perl và .NET SDK 10.0.40
 
 - Dự án phát hành từ nhánh main, workflow desktop-390, job windows-x64. Gói nguồn được đối chiếu với SHA-256 trong .circleci/source.json. Không đưa dữ liệu kho, khóa hoặc thông tin đăng nhập vào repo.
 - Chạy kiểm thử khôi phục trên dữ liệu giả, kiểm thử API và Excel, xác minh phiên bản, thử khởi động và chuyển thư mục với hai hồ sơ thử nghiệm.
-- Khi thành công, mở Artifacts → V4.0.0-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
+- Khi thành công, mở Artifacts → V4.1.0-Windows-x64 để tải TrungTamVatTu.Desktop.exe, SHA256.txt, HUONG-DAN-377.md và RECOVERY-377.md. Desktop cần WebView2 trên Windows.
 - Để tạo lại cảnh 3D, chạy npm ci rồi npm run build trong login-scene và đối chiếu public/login-3d.js. Cập nhật SHA-256 của các tệp thay đổi trong .circleci/source.json trước khi đẩy lên main.
 - CI ký máy chủ trước khi nhúng vào Desktop và ký EXE trước khi thử khởi động nếu môi trường Windows có chứng chỉ ký mã kèm khóa riêng trong CurrentUser/My và BNT_SIGN_THUMBPRINT. Bật BNT_REQUIRE_SIGNATURE=1 để dừng phát hành khi thiếu chứng chỉ. Nếu không cấu hình, gói chưa ký. Không đưa khóa riêng vào mã nguồn. Ảnh Windows, WebView2 và một số công cụ hệ thống vẫn phụ thuộc môi trường CI.

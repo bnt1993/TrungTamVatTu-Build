@@ -776,7 +776,6 @@ asset!(js,"../public/app.js","application/javascript; charset=utf-8");
 asset!(login_scene,"../public/login-3d.js","application/javascript; charset=utf-8");
 asset!(login_warehouse,"../public/login-warehouse.webp","image/webp");
 asset!(font_400,"../public/fonts/be-vietnam-pro-400.woff","font/woff");
-asset!(font_500,"../public/fonts/be-vietnam-pro-500.woff","font/woff");
 asset!(font_600,"../public/fonts/be-vietnam-pro-600.woff","font/woff");
 asset!(font_700,"../public/fonts/be-vietnam-pro-700.woff","font/woff");
 asset!(favicon,"../public/app.ico","image/vnd.microsoft.icon");
@@ -854,7 +853,7 @@ async fn main()->std::result::Result<(),Box<dyn std::error::Error>>{
     let routes: Router<AppState> = Router::new().route("/",get(index)).route("/index.html",get(index)).route("/styles.css",get(css)).route("/app.js",get(js)).route("/operations.js",get(operations))
         .route("/login-3d.js",get(login_scene))
         .route("/login-warehouse.webp",get(login_warehouse))
-        .route("/fonts/be-vietnam-pro-400.woff",get(font_400)).route("/fonts/be-vietnam-pro-500.woff",get(font_500))
+        .route("/fonts/be-vietnam-pro-400.woff",get(font_400))
         .route("/fonts/be-vietnam-pro-600.woff",get(font_600)).route("/fonts/be-vietnam-pro-700.woff",get(font_700))
         .route("/app.ico",get(favicon)).route("/favicon.ico",get(favicon))
         .route("/app-192.png",get(app_icon_192)).route("/app-512.png",get(app_icon_512))

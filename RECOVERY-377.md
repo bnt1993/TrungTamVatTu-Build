@@ -1,4 +1,4 @@
-# Trung tâm Vật tư 4.0.0 trên Windows x64
+# Trung tâm Vật tư 4.1.0 trên Windows x64
 
 ## Trước khi cập nhật
 
@@ -6,7 +6,7 @@ Xem HUONG-DAN-377.md để chọn LAN tự động hoặc HTTPS, phân quyền N
 
 1. Trên máy chính, bấm phải biểu tượng Trung tâm Vật tư ở khay hệ thống. Chọn **Sao lưu ngay**. Kiểm tra tệp sao lưu mới và lưu bản riêng theo quy định của công ty.
 2. Đối chiếu SHA-256 của EXE với SHA256.txt trong cùng lượt đóng gói. Kiểm tra chữ ký và nguồn phát hành với IT. Gói mặc định chưa ký. Chỉ chạy bản do IT kiểm tra, từ thư mục tin cậy.
-3. Khi các máy trạm đã ngừng nhập liệu, chọn **Dừng máy chủ và thoát**. Giữ bản cũ riêng. Mở V4.0.0 bằng tài khoản Windows đang vận hành kho, ở chế độ Máy chính hoặc Kho cục bộ. Nếu bị hỏi tạo kho mới, chọn **Không** và kiểm tra vị trí dữ liệu. Không tạo kho trắng để lấy mật khẩu.
+3. Khi các máy trạm đã ngừng nhập liệu, chọn **Dừng máy chủ và thoát**. Giữ bản cũ riêng. Mở V4.1.0 bằng tài khoản Windows đang vận hành kho, ở chế độ Máy chính hoặc Kho cục bộ. Nếu bị hỏi tạo kho mới, chọn **Không** và kiểm tra vị trí dữ liệu. Không tạo kho trắng để lấy mật khẩu.
 
 ## Admin duy nhất của kho cũ đã quên mật khẩu
 

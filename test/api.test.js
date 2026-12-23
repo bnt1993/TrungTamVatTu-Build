@@ -1201,7 +1201,9 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
       status(await raw(keeper,route,{id:held.id,action:'approve'}),200);
       assert.equal(qty('AUTO-1'),7);assert.equal(qty('AUTO-2'),0);
       status(await raw(keeper,route,{id:held.id,action:'approve'}),409);
-      fs.writeFileSync(path.join(folder,'3.xlsx'),'không phải Excel');
+      // Saved before the approval above: newer than 2.xlsx, so it must not be skipped.
+      const third=path.join(folder,'3.xlsx'),saved=new Date(fs.statSync(path.join(folder,'2.xlsx')).mtimeMs+20);
+      fs.writeFileSync(third,'không phải Excel');fs.utimesSync(third,saved,saved);
       await wait('3.xlsx','failed');
       assert.equal(qty('AUTO-1'),7);
       const info=status(await keeper.request(route),200);

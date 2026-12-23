@@ -1,5 +1,5 @@
 {
-  "revision": "3.9.0-ebb24bf52ed06080",
+  "revision": "3.9.0-57b6eef972a87dff",
   "files": {
     ".circleci/build.ps1": "7c5e82d8a742632174a1722e3c6fe5b7d34a358bf98ab384cde2f6059a99100b",
     ".circleci/config.yml": "aedcbf35ac1d442138550a5ea8a4c640725f95863cca5ace5d2d1ef067a18ec9",
@@ -41,7 +41,7 @@
     "public/styles.css": "68d3fb53ca20098cf4e8b311fe0af05b52dbedddab005c6811fc444cb58d676b",
     "src/accounts.rs": "9b19083c3d94e6080e1901d82af9a4d28b89354295cba166d54ba1c0a4bc4c16",
     "src/admin_log.rs": "e16a75eea37c42facd44ad9ab0c26036040cb49193dff0da57556babdac290ec",
-    "src/auto_import.rs": "6ad78e0b97e470e7bcf52bc67e4d1f79694ea67fb545f8f60f2cbd9e8e24725d",
+    "src/auto_import.rs": "aae6d5b7eb41fe2cf7a1c7a53f8303d6d50bf6ad09bd27951a6ec510f5de2499",
     "src/common.rs": "0bc47848be405f33c660395b64147a21de06dd0c48a8c8fed67114787379af92",
     "src/data.rs": "4cea711031a692695ed404f38eb64a9bcccf158d8f885379bf00d8219927f553",
     "src/excel.rs": "c51c3d1c6f7a28ad922033b256c1cd6d2624da3608d366f72431c21013eb9b9a",
@@ -57,6 +57,6 @@
     "src/scan.rs": "fcc84dc097914a4987213cfb12465620f87a3798a27170e9f9a03be69f8b4ad8",
     "src/schema.sql": "66a456660b82809fb40659323c1efb6d65cf1dd444c8e4b46bd31c4af885c901",
     "src/xlsx_meta.rs": "44ded2105e676207375fa5420bb9e01fe1fcbe2dbb3d880e6dda2c0b9766db4e",
-    "test/api.test.js": "710c5c26530d513d130b9b44f261772895b6cbd8414884829b433c2df01fbc98"
+    "test/api.test.js": "c4ab3c776451ba170a7192c26999037dcda202e2445f1a360efcff4c47b6a959"
   }
 }

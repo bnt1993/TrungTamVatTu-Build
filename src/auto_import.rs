@@ -20,7 +20,8 @@ pub fn initialize(db: &Connection) -> Result<()> {
             id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
             state TEXT NOT NULL CHECK(state IN ('pending','done','failed','rejected')),
             detail TEXT NOT NULL DEFAULT '', stats TEXT NOT NULL DEFAULT '{}',
-            revision INTEGER NOT NULL, at TEXT NOT NULL, handled_by TEXT
+            revision INTEGER NOT NULL, at TEXT NOT NULL, handled_by TEXT,
+            modified INTEGER NOT NULL, import_id INTEGER
         );",
     )?;
     Ok(())
@@ -69,15 +70,25 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+// Returns the last import and the age of its data. A folder import is as old as
+// its workbook, not as its approval: a newer export may arrive before that click.
 fn last_import(db: &Connection) -> Result<(i64, i64)> {
     let last = data::latest(db)?;
+    let source = one(
+        db,
+        "SELECT modified FROM auto_imports WHERE import_id=? ORDER BY id DESC LIMIT 1",
+        &[last["id"].clone()],
+    )?;
+    if !source.is_null() {
+        return Ok((n(&last, "id"), n(&source, "modified")));
+    }
     let at = chrono::DateTime::parse_from_rfc3339(&text(&last, "at"))
         .map(|t| t.timestamp_millis())
         .unwrap_or(0);
     Ok((n(&last, "id"), at))
 }
 
-fn apply(tx: &Connection, parsed: &excel::Parsed, file: &str, uid: &str) -> Result<Value> {
+fn apply(tx: &Connection, parsed: &excel::Parsed, file: &str, uid: &str) -> Result<(Value, i64)> {
     let stats = data::stock_plan(tx, &parsed.data, "", true)?;
     let at = now();
     let batch = data::append_batch(tx, "stock", &parsed.data, file, uid, "", &at, &stats, false)?;
@@ -87,8 +98,9 @@ fn apply(tx: &Connection, parsed: &excel::Parsed, file: &str, uid: &str) -> Resu
         params![file, parsed.data.len() as i64, uid, at, parsed.sheet, n(&stats, "added"), n(&stats, "updated"),
             n(&stats, "unchanged"), n(&stats, "zeroed"), n(&stats, "missing")],
     )?;
+    let import = tx.last_insert_rowid();
     audit(tx, uid, "Nhập LX02", &format!("{file} · phiên {batch} · từ thư mục tự nhập"))?;
-    Ok(stats)
+    Ok((stats, import))
 }
 
 #[derive(Default)]
@@ -135,14 +147,15 @@ fn process(db_path: &Path, path: &Path, modified: SystemTime) -> Result<()> {
     if millis(modified) <= at {
         return Ok(());
     }
-    let (state, detail, stats) = match &parsed {
-        Err(e) => ("failed", text(&e.1, "error"), json!({})),
+    let (state, detail, stats, import) = match &parsed {
+        Err(e) => ("failed", text(&e.1, "error"), json!({}), None),
         Ok(p) => {
             let plan = data::stock_plan(&tx, &p.data, "", false)?;
             if n(&plan, "zeroed") > 0 {
-                ("pending", format!("{} dòng tồn sẽ về 0. Cần xem và duyệt.", n(&plan, "zeroed")), plan)
+                ("pending", format!("{} dòng tồn sẽ về 0. Cần xem và duyệt.", n(&plan, "zeroed")), plan, None)
             } else {
-                ("done", String::new(), apply(&tx, p, &file, ACTOR)?)
+                let (stats, import) = apply(&tx, p, &file, ACTOR)?;
+                ("done", String::new(), stats, Some(import))
             }
         }
     };
@@ -152,8 +165,8 @@ fn process(db_path: &Path, path: &Path, modified: SystemTime) -> Result<()> {
         [],
     )?;
     tx.execute(
-        "INSERT INTO auto_imports(file,digest,state,detail,stats,revision,at) VALUES(?,?,?,?,?,?,?)",
-        params![file, digest, state, detail, stats.to_string(), revision, now()],
+        "INSERT INTO auto_imports(file,digest,state,detail,stats,revision,at,modified,import_id) VALUES(?,?,?,?,?,?,?,?,?)",
+        params![file, digest, state, detail, stats.to_string(), revision, now(), millis(modified), import],
     )?;
     tx.commit()?;
     Ok(())
@@ -210,7 +223,7 @@ pub fn decide(db: &mut Connection, db_path: &Path, token: &str, body: &Value) ->
     if current.is_null() {
         return Err(gone());
     }
-    let (state, stats) = match &parsed {
+    let (state, done) = match &parsed {
         None => {
             audit(&tx, &uid, "Từ chối tự nhập LX02", &file)?;
             ("rejected", None)
@@ -231,8 +244,8 @@ pub fn decide(db: &mut Connection, db_path: &Path, token: &str, body: &Value) ->
         }
     };
     tx.execute(
-        "UPDATE auto_imports SET state=?1,handled_by=?2,detail='',stats=COALESCE(?3,stats) WHERE id=?4",
-        params![state, uid, stats.map(|s| s.to_string()), id],
+        "UPDATE auto_imports SET state=?1,handled_by=?2,detail='',stats=COALESCE(?3,stats),import_id=?4 WHERE id=?5",
+        params![state, uid, done.as_ref().map(|d| d.0.to_string()), done.as_ref().map(|d| d.1), id],
     )?;
     tx.commit()?;
     Ok(json!({"ok":true}))

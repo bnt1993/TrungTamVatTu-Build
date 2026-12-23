@@ -90,13 +90,27 @@ fn machine_index(db:&Connection,stock:&[Value],scope:&str)->Result<HashMap<Strin
         for r in rows(db,&sql,&b)?{out.insert(text(&r,"material"),r);}
     }Ok(out)
 }
+// Counts for the reorder tabs, using every other filter of the current search.
+// The groups match the "reorder" conditions in stock_filter.
+fn stock_levels(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
+    let mut others=qv.clone();others.remove("reorder");
+    let (w,a)=stock_filter(&others,scope)?;
+    one(db,&format!("SELECT COUNT(*) \"all\",\
+        COUNT(CASE WHEN stock.qty=0 THEN 1 END) zero,\
+        COUNT(CASE WHEN stock.qty<>0 AND p.reorder_point IS NULL THEN 1 END) unset,\
+        COUNT(CASE WHEN stock.qty<>0 AND stock.qty>p.reorder_point THEN 1 END) above,\
+        COUNT(CASE WHEN stock.qty<>0 AND stock.qty=p.reorder_point THEN 1 END) equal,\
+        COUNT(CASE WHEN stock.qty<>0 AND stock.qty<p.reorder_point THEN 1 END) below \
+        FROM stock {PLANNING_JOIN} {w}"),&a)
+}
 pub fn stock(db:&Connection,qv:&Q,scope:&str,prices:bool)->Result<Value>{
     let(price,join)=price_columns(prices);
     let(w,a)=stock_filter(qv,scope)?;
     let(order,sort_args)=stock_order(qv,scope,prices);
     let lookup=q(qv,"view")=="lookup";
+    let levels=if lookup {stock_levels(db,qv,scope)?} else {Value::Null};
     let sum=if lookup {
-        one(db,&format!("SELECT COUNT(*) n FROM stock {w}"),&a)?
+        json!({"n":levels[match q(qv,"reorder"){""=>"all",level=>level}]})
     } else {
         let mut ba=vec![json!(cutoff(365))];ba.extend(a.clone());
     one(db,&format!("SELECT COUNT(*) n,COUNT(DISTINCT material) m,COUNT(DISTINCT bin) bins,COALESCE(SUM(CASE WHEN qty>0 AND gr<>'' AND gr<=? THEN 1 ELSE 0 END),0) old,COALESCE(SUM(CASE WHEN qty<=0 THEN 1 ELSE 0 END),0) nonpositive,COALESCE(SUM(CASE WHEN qty>0 THEN 1 ELSE 0 END),0) positive FROM stock {w}"),&ba)?
@@ -114,7 +128,7 @@ pub fn stock(db:&Connection,qv:&Q,scope:&str,prices:bool)->Result<Value>{
         r["available_qty"]=r["bin_qty"].as_f64().map(|q|json!(crate::planning::free(q,r["held_qty"].as_f64().unwrap_or(0.)))).unwrap_or(Value::Null);
     }
     let map=machine_index(db,&rs,scope)?;for r in &mut rs{if let Some(m)=map.get(&text(r,"material")){r["machineCount"]=m["n"].clone();r["machines"]=json!(text(m,"codes").split(", ").take(2).collect::<Vec<_>>());}else{r["machineCount"]=json!(0);r["machines"]=json!([]);}}
-    if lookup {return Ok(json!({"rows":rs,"sum":sum,"size":size,"page":page["page"],"pages":page["pages"],"last":data::latest(db)?}))}
+    if lookup {return Ok(json!({"rows":rs,"sum":sum,"levels":levels,"size":size,"page":page["page"],"pages":page["pages"],"last":data::latest(db)?}))}
     let units=rows(db,&format!("SELECT COALESCE(NULLIF(uom,''),'—') uom,SUM(qty) qty FROM stock {w} GROUP BY COALESCE(NULLIF(uom,''),'—') ORDER BY uom LIMIT 501"),&a)?;
     let mut band:Vec<Value>=[365,0,365,730,730,1095,1095,0].iter().map(|x|json!(cutoff(*x))).collect();band.extend(a);
     let bands=one(db,&format!("SELECT COALESCE(SUM(CASE WHEN gr<>'' AND gr>? AND gr<=? THEN 1 ELSE 0 END),0) fresh,COALESCE(SUM(CASE WHEN gr<>'' AND gr<=? AND gr>? THEN 1 ELSE 0 END),0) one,COALESCE(SUM(CASE WHEN gr<>'' AND gr<=? AND gr>? THEN 1 ELSE 0 END),0) two,COALESCE(SUM(CASE WHEN gr<>'' AND gr<=? THEN 1 ELSE 0 END),0) three,COALESCE(SUM(CASE WHEN gr='' OR gr IS NULL OR gr>? THEN 1 ELSE 0 END),0) unknown FROM stock {w} AND qty>0"),&band)?;
@@ -244,4 +258,25 @@ fn forecast_uses_rolling_year_matching_units_and_visible_stock(){
     assert!(units[1]["days"].is_null());
     let all=usage_forecast(&db,"M","",today).unwrap();
     assert_eq!(all["units"][0]["days"],91.5);
+}
+
+#[test]
+fn level_counts_match_the_reorder_filter(){
+    let db=Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.execute_batch("INSERT INTO stock(material,bin,qty) VALUES('A','1',9),('A','2',5),('A','3',2),('A','4',0),('B','1',7),('B','2',0);
+        INSERT INTO material_planning(key,order_type,min_lot_size,reorder_point,part_no) VALUES('A','PD',1,5,'P');").unwrap();
+    let get=|level:&str|{
+        let query:Q=[("view","lookup"),("reorder",level)].iter().map(|(k,v)|(k.to_string(),v.to_string())).collect();
+        stock(&db,&query,"",false).unwrap()
+    };
+    let all=get("");
+    assert_eq!(all["levels"],json!({"all":6,"zero":2,"unset":1,"above":1,"equal":1,"below":1}));
+    assert_eq!(all["sum"]["n"],6);
+    for level in ["above","equal","below","zero","unset"]{
+        let found=get(level);
+        assert_eq!(found["levels"],all["levels"]);
+        assert_eq!(found["sum"]["n"],all["levels"][level]);
+        assert_eq!(found["rows"].as_array().unwrap().len() as i64,all["levels"][level].as_i64().unwrap());
+    }
 }

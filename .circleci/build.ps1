@@ -114,7 +114,7 @@ $exe = Join-Path $dist 'TrungTamVatTu.Desktop.exe'
 Set-ReleaseSignature $exe
 foreach ($file in @($env:RUST_SERVER_BIN,$exe)) {
     $meta = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
-    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^3\.9\.0(\.|$)') {
+    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^4\.0\.0(\.|$)') {
         throw "Invalid publisher or version in $file"
     }
 }

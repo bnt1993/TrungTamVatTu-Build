@@ -10,7 +10,7 @@ CREATE INDEX IF NOT EXISTS ix_stock_bin_uom ON stock(material,bin,COALESCE(uom,'
 CREATE INDEX IF NOT EXISTS ix_gr ON stock(gr);
 CREATE INDEX IF NOT EXISTS ix_sessions_uid ON sessions(uid);
 CREATE INDEX IF NOT EXISTS ix_sessions_exp ON sessions(exp);
-CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY AUTOINCREMENT,file TEXT,rows INTEGER,uid TEXT,at TEXT);
+CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY AUTOINCREMENT,file TEXT,rows INTEGER,uid TEXT,at TEXT,scope TEXT NOT NULL DEFAULT '',replaced INTEGER NOT NULL DEFAULT 0,sheet TEXT NOT NULL DEFAULT '',mode TEXT NOT NULL DEFAULT '',added INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL DEFAULT 0,unchanged INTEGER NOT NULL DEFAULT 0,zeroed INTEGER NOT NULL DEFAULT 0,missing INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,at TEXT NOT NULL);
 
 
@@ -44,7 +44,18 @@ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT N
 CREATE TABLE IF NOT EXISTS material_requests(
     id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, material TEXT NOT NULL,
     bin TEXT NOT NULL, uom TEXT NOT NULL, qty REAL NOT NULL CHECK(qty>0), created TEXT NOT NULL,
-    confirmed_by TEXT, confirmed_at TEXT
+    confirmed_by TEXT, confirmed_at TEXT,
+    descr TEXT, owner_label TEXT, search_text TEXT,
+    request_type TEXT NOT NULL DEFAULT 'receive',
+    note TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 1,
+    cart_id INTEGER, due_date TEXT,
+    deleted_by TEXT, deleted_at TEXT, delete_reason TEXT,
+    cancelled_by TEXT, cancelled_at TEXT,
+    returned_by TEXT, returned_at TEXT,
+    transferred INTEGER NOT NULL DEFAULT 0 CHECK(transferred IN (0,1)),
+    transfer_changed_by TEXT, transfer_changed_at TEXT,
+    transfer_verified_by TEXT, transfer_verified_at TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_requests_owner ON material_requests(owner,id);
 CREATE INDEX IF NOT EXISTS ix_requests_pending ON material_requests(bin,id) WHERE confirmed_by IS NULL;

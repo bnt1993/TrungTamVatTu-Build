@@ -167,6 +167,8 @@ internal static class WarehouseStorage
         string original = Path.Combine(source, "AnhVatTu");
         if (HasEntry(photos) && !string.Equals(Path.TrimEndingDirectorySeparator(File.ReadAllText(photos).Trim()), original, StringComparison.OrdinalIgnoreCase))
             CopyVerified(photos, Path.Combine(target, "photo-folder.txt"));
+        string imports = Path.Combine(source, "import-folder.txt");
+        if (HasEntry(imports)) CopyVerified(imports, Path.Combine(target, "import-folder.txt"));
         if (HasEntry(original, directory: true))
         {
             string images = Directory.CreateDirectory(Path.Combine(target, "AnhVatTu")).FullName;
@@ -181,6 +183,47 @@ internal static class WarehouseStorage
         if (!string.Equals(Read(location), previous, StringComparison.OrdinalIgnoreCase))
             throw new IOException("Cấu hình kho đã thay đổi trong lúc sao lưu. Hãy kiểm tra rồi mở lại ứng dụng.");
         Publish(location, target, previous != null);
+    }
+
+    // Validate and clean a private copy. The selected backup is never changed.
+    public static async Task<string> PrepareRestore(string backup, string root, string profile)
+    {
+        string candidate = Path.Combine(root, "restore-" + Guid.NewGuid().ToString("N") + ".db");
+        try
+        {
+            File.Copy(backup, candidate, false);
+            var options = new System.Diagnostics.ProcessStartInfo(Path.Combine(profile, "bin", "TrungTamVatTu.Server.exe"))
+            {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = profile
+            };
+            options.ArgumentList.Add("--prepare-restore");
+            options.ArgumentList.Add(candidate);
+            using var check = System.Diagnostics.Process.Start(options) ?? throw new IOException("Không mở được công cụ khôi phục.");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
+            try { await check.WaitForExitAsync(timeout.Token); }
+            catch (OperationCanceledException) { check.Kill(); throw new IOException("Kiểm tra bản sao quá thời gian cho phép."); }
+            if (check.ExitCode != 0)
+                throw new IOException("Bản sao bị lỗi, không phải kho vật tư hoặc không có quản trị toàn kho đang hoạt động.");
+            return candidate;
+        }
+        catch { File.Delete(candidate); throw; }
+    }
+
+    // Called only after the embedded server exits. Returns the safety copy of
+    // the current warehouse, made before anything is replaced.
+    public static async Task<string> RestoreOffline(string root, string candidate, string profile)
+    {
+        string database = Path.Combine(root, "data.db");
+        if (!CheckDatabaseFiles(root)) throw new IOException("Không tìm thấy kho đang dùng.");
+        string saved = await WarehouseHost.Backup(root, Path.Combine(root, "SaoLuu"), profile);
+        // A closed SQLite database leaves no pending log. Never pair an old log with the restored file.
+        var log = new FileInfo(database + "-wal");
+        if (log.Exists && log.Length > 0)
+            throw new IOException("Kho chưa đóng hoàn tất. Mở lại ứng dụng rồi khôi phục lại.");
+        File.Delete(database + "-wal");
+        File.Delete(database + "-shm");
+        File.Move(candidate, database, true);
+        return saved;
     }
 }
 
@@ -289,10 +332,68 @@ internal sealed partial class InventoryWindow
             File.ReadAllText(Path.Combine(next, "photo-folder.txt")) != custom ||
             !File.Exists(Path.Combine(next, "AnhVatTu",image)))
             throw new IOException("Custom photo location was not preserved");
+        // Restore a checked copy, keep the previous state, and refuse other files.
+        string junk = Path.Combine(target, "junk.db");
+        File.WriteAllText(junk, "not a warehouse");
+        bool junkRefused = false;
+        try { await WarehouseStorage.PrepareRestore(junk, next, second); }
+        catch (IOException) { junkRefused = true; }
+        if (!junkRefused || Directory.GetFiles(next, "restore-*").Length != 0) throw new IOException("Accepted an invalid backup");
+        string candidate = await WarehouseStorage.PrepareRestore(restored, next, second);
+        string safety = await WarehouseStorage.RestoreOffline(next, candidate, second);
+        if (!File.Exists(safety) || File.Exists(candidate) || !WarehouseStorage.CheckDatabaseFiles(next))
+            throw new IOException("Restoring a backup failed");
+        using (var reopened = new LocalServer())
+        {
+            if (await reopened.StartAsync(next, second, null) != null) throw new IOException("Restored database has no accounts");
+            await reopened.StopForMoveAsync();
+        }
         File.Move(Path.Combine(next, "data.db"), Path.Combine(next, "unavailable.db"));
         try { _ = WarehouseStorage.Read(pointer); }
         catch (IOException) { return; }
         throw new IOException("Missing database should stop startup");
+    }
+
+    async Task RestoreBackupAsync(string backup)
+    {
+        string? candidate = null;
+        bool stopped = false;
+        string? label = status.Text;
+        try
+        {
+            if (copying || recovering || movingData || choosingData || stopping) throw new IOException("Đợi thao tác trên máy chính hoàn tất rồi thử lại.");
+            movingData = true;
+            timer.Stop();
+            settings.Enabled = reload.Enabled = view.Enabled = recovery.Enabled = backups.Enabled = false;
+            status.Text = "Đang kiểm tra bản sao. Vui lòng không tắt máy…";
+            candidate = await WarehouseStorage.PrepareRestore(backup, home, profileRoot);
+            status.Text = "Đang dừng máy chủ và khôi phục kho. Vui lòng không tắt máy…";
+            stopped = true;
+            checkInbox.Stop();
+            tray.Visible = false;
+            lan?.Dispose();
+            await server.StopForMoveAsync();
+            string saved = await WarehouseStorage.RestoreOffline(home, candidate, profileRoot);
+            MessageBox.Show(this, $"Đã khôi phục kho từ {Path.GetFileName(backup)}.\n\nTrạng thái trước khi khôi phục được lưu tại\n{saved}\n\nMở lại ứng dụng để sử dụng.", "Khôi phục kho");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message + "\nKho hiện tại được giữ nguyên." + (stopped ? " Mở lại ứng dụng để tiếp tục." : ""),
+                "Chưa khôi phục được", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            try { if (candidate != null) File.Delete(candidate); } catch (IOException) { }
+            movingData = false;
+            if (stopped) { stopping = true; Close(); }
+            else
+            {
+                settings.Enabled = reload.Enabled = view.Enabled = recovery.Enabled = backups.Enabled = true;
+                timer.Start();
+                status.Text = label;
+                RefreshLanLabel();
+            }
+        }
     }
 
     async Task ChooseDataFolderAsync(CoreWebView2 core, Uri serverUrl)

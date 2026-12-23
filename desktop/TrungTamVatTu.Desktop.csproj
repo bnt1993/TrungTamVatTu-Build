@@ -3,9 +3,11 @@
     <OutputType>WinExe</OutputType>
     <RootNamespace>InventoryDesktop</RootNamespace>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- C# 14 binds array calls to span overloads. Keep the rules this code was written for. -->
+    <LangVersion>13</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <SelfContained>true</SelfContained>
@@ -13,7 +15,9 @@
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
-    <Version>3.8.3</Version>
+    <!-- WFO1000 concerns the visual designer, which this project does not use. -->
+    <NoWarn>$(NoWarn);WFO1000;SYSLIB0057</NoWarn>
+    <Version>3.9.0</Version>
     <Company>BNT Works</Company>
     <Product>Trung tâm Vật tư Desktop</Product>
     <ApplicationIcon>../public/app.ico</ApplicationIcon>

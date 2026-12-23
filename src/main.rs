@@ -1,4 +1,6 @@
 mod admin_log;
+mod auto_import;
+mod planning;
 mod orders;
 mod lan;
 mod scan;
@@ -204,6 +206,7 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                 "pending"=>" AND confirmed_by IS NULL AND cancelled_by IS NULL",
                 "confirmed"=>" AND request_type='receive' AND confirmed_by IS NOT NULL AND cancelled_by IS NULL",
                 "loaned"=>" AND request_type='loan' AND confirmed_by IS NOT NULL AND returned_by IS NULL AND cancelled_by IS NULL",
+                "overdue"=>" AND request_type='loan' AND confirmed_by IS NOT NULL AND returned_by IS NULL AND cancelled_by IS NULL AND due_date<date('now','+7 hours')",
                 "returned"=>" AND returned_by IS NOT NULL AND cancelled_by IS NULL",
                 "cancelled"=>" AND cancelled_by IS NOT NULL",
                 _=>return Err(Error::bad("Trạng thái yêu cầu không hợp lệ.")),
@@ -252,9 +255,9 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                     r["returned_by"].clone(),r["returned_at"].clone(),
                     json!(if n(r,"transferred")==1{"Đã transfer"}else{"Chưa transfer"}),
                     r["transfer_changed_by"].clone(),r["transfer_changed_at"].clone(),r["transfer_verified_by"].clone(),r["transfer_verified_at"].clone(),
-                    r["delete_reason"].clone(),r["deleted_by"].clone(),r["deleted_at"].clone(),
+                    r["delete_reason"].clone(),r["deleted_by"].clone(),r["deleted_at"].clone(),r["due_date"].clone(),
                 ]).collect::<Vec<_>>();
-                let mut headers=vec!["Ca","ID","Ngày tạo (UTC)","Người yêu cầu","Mã SAP","Bin","Số lượng","ĐVT","Trạng thái","Loại yêu cầu","Ghi chú","Người nhận trả","Hoàn trả (UTC)","Transfer","Người cập nhật transfer","Cập nhật transfer (UTC)","Xác nhận transfer bởi","Ngày xác nhận transfer (UTC)","Lý do xóa","Người xóa","Ngày xóa (UTC)"];
+                let mut headers=vec!["Ca","ID","Ngày tạo (UTC)","Người yêu cầu","Mã SAP","Bin","Số lượng","ĐVT","Trạng thái","Loại yêu cầu","Ghi chú","Người nhận trả","Hoàn trả (UTC)","Transfer","Người cập nhật transfer","Cập nhật transfer (UTC)","Xác nhận transfer bởi","Ngày xác nhận transfer (UTC)","Lý do xóa","Người xóa","Ngày xóa (UTC)","Hạn trả"];
                 if managed {
                     headers.insert(5,"Tên vật tư");
                     for (line,r) in values.iter_mut().zip(&list){line.insert(5,r["descr"].clone());}
@@ -296,6 +299,7 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                 download("lx02.csv","text/csv; charset=utf-8",query::csv(&headers,&values).into_bytes())
             }else{xlsx("lx02",&headers,&values,"Ton kho LX02")}
         },
+        "/api/auto-import"=>{guard(&["admin","keeper"])?;require_global(&u)?;reply(auto_import::status(db,&s.db,role=="admin")?)},
         "/api/prices/template.xlsx"=>{
             guard(&["admin","keeper"])?;require_global(&u)?;
             xlsx("mau-gia-vat-tu",excel::PRICE_H,&[],"Gia vat tu")
@@ -332,7 +336,8 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
         _=>Err(Error::new(404,"Không tìm thấy chức năng"))
     }
 }
-fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec<(String,String)>)->Result<Value>{
+// single: a request sent on its own. A cart checks all its balances beforehand.
+fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec<(String,String)>,single:bool)->Result<Value>{
     let owner=text(user,"id");
     let scope=text(user,"scope");
     let id=body["id"].as_i64().unwrap_or(0);
@@ -356,6 +361,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
     }
     // A 3.7.3 transfer could be verified while still awaiting approval.
     let finish_pending = !confirmed && action==Some("confirm");
+    let self_approval = keeper && action==Some("confirm") && !before.is_null() && text(&before,"owner")==owner;
     if keeper && verified && !finish_pending && action!=Some("delete") && in_scope(&text(&before,"bin"),&scope){
         return Err(Error::new(409,"Kho đã xác nhận transfer. Chỉ có thể xóa kèm lý do."))
     }
@@ -369,13 +375,16 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
             if !in_scope(&bin,&scope){return Err(Error::new(403,"Bin ngoài phạm vi."))}
             let (kind,note)=request_fields(body)?;
             let (qty,kind,note)=(quantity()?,kind.unwrap_or("receive"),note.unwrap_or(""));
+            let due=planning::due_date(body)?.flatten().filter(|_|kind=="loan");
             // Older clients omit client_id. The immediate transaction serializes
             // concurrent retries before any audit, notification or stock lookup.
             if let Some(value)=body.get("client_id"){
                 use sha2::{Digest,Sha256};
                 let client_id=value.as_str().filter(|s|s.len()==32 && s.bytes().all(|b|b.is_ascii_hexdigit()))
                     .ok_or_else(||Error::bad("Mã gửi phiếu không hợp lệ."))?;
-                let payload=json!([material,bin,unit,qty,kind,note]).to_string();
+                let mut payload=vec![json!(material),json!(bin),json!(unit),json!(qty),json!(kind),json!(note)];
+                if let Some(day)=&due{payload.push(json!(day));}
+                let payload=Value::Array(payload).to_string();
                 let hash=hex::encode(Sha256::digest(payload.as_bytes()));
                 let prior=one(tx,"SELECT request_id,payload_hash FROM request_receipts WHERE owner=? AND client_id=?",
                     &[json!(owner),json!(client_id)])?;
@@ -392,11 +401,22 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
                 }
                 receipt=Some((client_id,hash));
             }
-            tx.execute("INSERT INTO material_requests(owner,owner_label,material,bin,uom,qty,created,request_type,note,descr)
-                SELECT ?,?,material,bin,COALESCE(uom,''),?,?,?,?,COALESCE(descr,'') FROM stock
+            if single{
+                if let Some(available)=planning::available(tx,&material,&bin,&unit)?{
+                    // The acknowledgement counts only for the balance shown to the operator.
+                    let accepted=body["accept_over"]==true && body["balance"].as_f64()==Some(available);
+                    if qty>available && !accepted{
+                        return Err(Error(StatusCode::CONFLICT,json!({
+                            "error":format!("Số lượng vượt tồn khả dụng tại Bin này ({available})."),"available":available
+                        })))
+                    }
+                }
+            }
+            tx.execute("INSERT INTO material_requests(owner,owner_label,material,bin,uom,qty,created,request_type,note,due_date,descr)
+                SELECT ?,?,material,bin,COALESCE(uom,''),?,?,?,?,?,COALESCE(descr,'') FROM stock
                 WHERE material=? AND bin=? AND COALESCE(uom,'')=?
                 ORDER BY COALESCE(trim(descr),'')<>'' DESC,rowid LIMIT 1",
-                rusqlite::params![owner,requester_label(&text(user,"name"),&owner),qty,now(),kind,note,material,bin,unit])?
+                rusqlite::params![owner,requester_label(&text(user,"name"),&owner),qty,now(),kind,note,due,material,bin,unit])?
         },
         Some(action @ ("edit"|"delete"))=>{
             let request=before.clone();
@@ -413,8 +433,14 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
                 if !before["returned_by"].is_null() && kind==Some("receive"){
                     return Err(Error::bad("Yêu cầu đã hoàn trả phải giữ loại Mượn."))
                 }
-                tx.execute("UPDATE material_requests SET qty=?,transfer_verified_by=NULL,transfer_verified_at=NULL,request_type=COALESCE(?,request_type),note=COALESCE(?,note) WHERE id=? AND cancelled_by IS NULL",
-                    rusqlite::params![quantity()?,kind,note,id])?
+                let loan=kind.map_or(before["request_type"]=="loan",|k|k=="loan");
+                let old=before["due_date"].as_str().map(str::to_owned);
+                // An overdue loan keeps its date when another field is edited.
+                let due=if !loan{None}
+                    else if body["due_date"].is_string() && body["due_date"].as_str()==old.as_deref(){old}
+                    else{planning::due_date(body)?.unwrap_or(old)};
+                tx.execute("UPDATE material_requests SET qty=?,transfer_verified_by=NULL,transfer_verified_at=NULL,request_type=COALESCE(?,request_type),note=COALESCE(?,note),due_date=? WHERE id=? AND cancelled_by IS NULL",
+                    rusqlite::params![quantity()?,kind,note,due,id])?
             }else if manages_bin{
                 reason=body["reason"].as_str().map(str::trim)
                     .filter(|v|!v.is_empty() && v.chars().count()<=500 && !v.contains('\0'))
@@ -435,7 +461,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
             }
             check_revision()?;
             if action=="receive_loan"{
-                tx.execute("UPDATE material_requests SET request_type='receive',transfer_verified_by=NULL,transfer_verified_at=NULL
+                tx.execute("UPDATE material_requests SET request_type='receive',due_date=NULL,transfer_verified_by=NULL,transfer_verified_at=NULL
                     WHERE id=? AND request_type='loan' AND confirmed_by IS NOT NULL AND returned_by IS NULL AND cancelled_by IS NULL",[id])?
             }else{
                 let enabled=action=="transfer_on";
@@ -451,6 +477,13 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
             check_revision()?;
             if action=="verify_transfer" && !confirmed{return Err(Error::new(409,"Hãy xác nhận yêu cầu trước khi xác nhận transfer."))}
             if action=="cancel" && n(&before,"transferred")==1{return Err(Error::new(409,"Hãy hoàn tác transfer trước khi hủy."))}
+            if self_approval{
+                reason=body["reason"].as_str().map(str::trim)
+                    .filter(|v|!v.is_empty() && v.chars().count()<=500 && !v.contains('\0'))
+                    .ok_or_else(||Error(StatusCode::BAD_REQUEST,json!({
+                        "error":"Bạn đang duyệt phiếu của chính mình. Nhập lý do từ 1 đến 500 ký tự.","self_approval":true
+                    })))?;
+            }
             let sql=match action{
                 "confirm"=>"UPDATE material_requests SET confirmed_by=?,confirmed_at=? WHERE id=? AND cancelled_by IS NULL",
                 "cancel"=>"UPDATE material_requests SET cancelled_by=?,cancelled_at=? WHERE id=? AND cancelled_by IS NULL",
@@ -478,9 +511,9 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
     if before.is_null()&&s.push.is_some(){push::enqueue(tx,key,&bin)?;}
     let label=match action{
         Some("create")=>"Tạo",Some("edit")=>"Sửa",Some("delete")=>"Xóa",Some("cancel")=>"Hủy",
-        Some("confirm") if confirmed=>"Xác nhận lại",Some("confirm")=>"Xác nhận",Some("return")=>"Hoàn trả",Some("transfer_on")=>"Đã transfer",Some("verify_transfer")=>"Xác nhận transfer",Some("receive_loan")=>"Nhận luôn",_=>"Chưa transfer"
+        Some("confirm") if self_approval=>"Tự xác nhận",Some("confirm") if confirmed=>"Xác nhận lại",Some("confirm")=>"Xác nhận",Some("return")=>"Hoàn trả",Some("transfer_on")=>"Đã transfer",Some("verify_transfer")=>"Xác nhận transfer",Some("receive_loan")=>"Nhận luôn",_=>"Chưa transfer"
     };
-    let detail=|r:&Value|if r.is_null(){None}else{Some(json!({"qty":r["qty"],"type":r["request_type"],"note":r["note"],"transfer":r["transferred"],"verified_by":r["transfer_verified_by"],"status":request_status(r),"revision":r["revision"],"owner":r["owner_label"],"material":r["material"],"bin":r["bin"],"unit":r["uom"]}).to_string())};
+    let detail=|r:&Value|if r.is_null(){None}else{Some(json!({"qty":r["qty"],"type":r["request_type"],"note":r["note"],"due":r["due_date"],"transfer":r["transferred"],"verified_by":r["transfer_verified_by"],"status":request_status(r),"revision":r["revision"],"owner":r["owner_label"],"material":r["material"],"bin":r["bin"],"unit":r["uom"]}).to_string())};
     tx.execute("INSERT INTO request_events(request_id,actor,operation,at,previous,current,reason) VALUES(?,?,?,?,?,?,?)",
         rusqlite::params![key,owner,label,now(),detail(&before),detail(&after),reason])?;
     audit(tx,&owner,&format!("{label} yêu cầu"),&format!("#{key} · {} · {bin} · {} → {} {}",text(row,"material"),text(&before,"qty"),text(&after,"qty"),text(row,"uom")))?;
@@ -547,7 +580,7 @@ fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Inpu
         let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let user=accounts::session(&tx,token,&[],false)?;
         let mut events=Vec::new();
-        let mut apply=|body:&Value|apply_line(&tx,&user,s,body,&mut events);
+        let mut apply=|body:&Value|apply_line(&tx,&user,s,body,&mut events,path=="/api/requests");
         let result=match path {
             "/api/requests/cart"=>orders::create(&tx,&user,&i.json,&mut apply)?,
             "/api/requests/confirm-cart"=>orders::confirm(&tx,&user,&i.json,&mut apply)?,
@@ -556,6 +589,11 @@ fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Inpu
         tx.commit()?;
         for event in events {let _=s.changes.send(event);}
         return reply(result)
+    }
+    if method==Method::POST && path=="/api/auto-import"{
+        // Authorize before reading any file. decide() checks again when it writes.
+        let user=accounts::session(&db,token,&["admin","keeper"],false)?;require_global(&user)?;
+        return reply(auto_import::decide(&mut db,&s.db,token,&i.json)?)
     }
     if method==Method::POST && matches!(path,"/api/presence"|"/api/online/end"){
         return reply(orders::presence(&mut db,token,path,&i.json)?)
@@ -768,6 +806,12 @@ async fn main()->std::result::Result<(),Box<dyn std::error::Error>>{
         if !db.exists(){return Err("Không tìm thấy database nguồn".into())}
         data::backup(&db,&PathBuf::from(dest)).map_err(|e|format!("{:?}",e))?;println!("Đã sao lưu database vào {dest}");return Ok(())
     }
+    if args.get(1).map(String::as_str)==Some("--prepare-restore"){
+        let copy=args.get(2).ok_or("Dùng --prepare-restore <file.db>")?;
+        data::prepare_restore(&PathBuf::from(copy)).map_err(|e|format!("{:?}",e))?;
+        println!("Bản sao hợp lệ.");
+        return Ok(())
+    }
     if let Some(p)=db.parent(){if !p.as_os_str().is_empty(){std::fs::create_dir_all(p)?;}}
     let lan=args.get(1).map(String::as_str)==Some("--desktop-host");
     let smoke=args.get(1).map(String::as_str)==Some("--desktop-test");
@@ -829,6 +873,21 @@ async fn main()->std::result::Result<(),Box<dyn std::error::Error>>{
         None=>tokio::net::TcpListener::bind((host.as_str(),port)).await?,
     };
     if let Some(config)=push{tokio::spawn(push::worker(db.clone(),config));}
+    let import_db=db.clone();
+    let scan_ms=std::env::var("LX02_IMPORT_SCAN_MS").ok().and_then(|v|v.parse::<u64>().ok()).unwrap_or(60_000).max(100);
+    tokio::spawn(async move {
+        let scanner=Arc::new(std::sync::Mutex::new(auto_import::Scanner::default()));
+        loop {
+            tokio::time::sleep(Duration::from_millis(scan_ms)).await;
+            let (path,scanner)=(import_db.clone(),scanner.clone());
+            let result=tokio::task::spawn_blocking(move || {
+                scanner.lock().unwrap_or_else(|e|e.into_inner()).tick(&path)
+            }).await;
+            if !matches!(result,Ok(Ok(()))){
+                eprintln!("Chưa kiểm tra được thư mục tự nhập LX02. Sẽ thử lại sau.");
+            }
+        }
+    });
     // Also expire old searches when the warehouse stays online with no users.
     let history_db=db.clone();
     tokio::spawn(async move {

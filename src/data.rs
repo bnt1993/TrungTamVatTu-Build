@@ -8,6 +8,11 @@ pub fn connect(path:&Path)->Result<Connection>{let db=Connection::open(path)?;db
     db.create_scalar_function("vn_lower",1,rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,|ctx|{
         Ok(ctx.get::<Option<String>>(0)?.unwrap_or_default().to_lowercase())
     })?;
+    db.create_scalar_function("bin_in_scope",2,rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,|ctx|{
+        let bin=ctx.get::<Option<String>>(0)?.unwrap_or_default();
+        let scope=ctx.get::<Option<String>>(1)?.unwrap_or_default();
+        Ok(in_scope(&bin,&scope))
+    })?;
     // The needle list is constant for a filter. Split once per connection,
     // then lowercase the candidate once per row even for 100 search terms.
     let mut lists = HashMap::<Vec<u8>, Vec<String>>::new();
@@ -40,6 +45,7 @@ pub fn init(path:&Path)->Result<()>{
         ("material_requests","deleted_at","TEXT"),
         ("material_requests","delete_reason","TEXT"),
         ("material_requests","cart_id","INTEGER"),
+        ("material_requests","due_date","TEXT"),
         ("material_requests","revision","INTEGER NOT NULL DEFAULT 1"),
         ("material_requests","search_text","TEXT"),("material_requests","owner_label","TEXT"),
         ("users","view_prices","INTEGER NOT NULL DEFAULT 0"),
@@ -102,6 +108,8 @@ pub fn init(path:&Path)->Result<()>{
         exec(&tx,"INSERT INTO database_meta(key,value) VALUES('archive_v1',?)",&[json!(at)])?;
     }
     crate::recovery::initialize(&tx)?;
+    crate::planning::initialize(&tx)?;
+    crate::auto_import::initialize(&tx)?;
     tx.execute("UPDATE users SET defhash='' WHERE defhash<>''",[])?;
     let mut password=None;
     if count(&tx,"SELECT COUNT(*) n FROM users",&[])?==0{
@@ -295,6 +303,62 @@ pub fn backup(path: &Path, dest: &Path) -> Result<()> {
         std::fs::remove_file(dest).map_err(Error::internal)?;
     }
     result
+}
+
+// Runs on a private copy of a backup before the desktop swaps it in. Sessions
+// and queued notifications belong to the past, so they are discarded.
+pub fn prepare_restore(path: &Path) -> Result<()> {
+    use rusqlite::OpenFlags;
+    let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    let _: String = db.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get(0))?;
+    let check: String = db.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    if check != "ok" { return Err(Error::internal("restore check failed")) }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let exists = |table: &str| count(&tx, "SELECT COUNT(*) n FROM sqlite_master WHERE type='table' AND name=?", &[json!(table)]).map(|n| n == 1);
+    for table in ["users", "stock", "material_requests", "audit", "sessions"] {
+        if !exists(table)? { return Err(Error::internal("not a warehouse backup")) }
+    }
+    if count(&tx, "SELECT COUNT(*) n FROM users WHERE role='admin' AND active=1 AND scope=''", &[])? == 0 {
+        return Err(Error::internal("backup has no active administrator"))
+    }
+    for table in ["push_outbox", "session_presence", "sessions"] {
+        if exists(table)? { tx.execute(&format!("DELETE FROM {table}"), [])?; }
+    }
+    // An old copy must not reopen the one-time Windows recovery path.
+    if exists("database_meta")? {
+        tx.execute("UPDATE database_meta SET value='closed' WHERE key='legacy_recovery'", [])?;
+    }
+    audit(&tx, "(máy chính)", "Khôi phục bản sao lưu", "")?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn restore_accepts_only_warehouse_backups() {
+    let dir = std::env::temp_dir().join(format!("lx02-restore-{}", rand::random::<u64>()));
+    std::fs::create_dir(&dir).unwrap();
+    let (junk, copy) = (dir.join("junk.db"), dir.join("copy.db"));
+    std::fs::write(&junk, b"not a database").unwrap();
+    assert!(prepare_restore(&junk).is_err());
+    assert!(prepare_restore(&dir.join("missing.db")).is_err());
+    let source = dir.join("data.db");
+    init(&source).unwrap();
+    let db = connect(&source).unwrap();
+    db.execute("INSERT INTO sessions(token,uid,exp) VALUES('s','admin',9)", []).unwrap();
+    backup(&source, &copy).unwrap();
+    prepare_restore(&copy).unwrap();
+    let restored = Connection::open(&copy).unwrap();
+    assert_eq!(count(&restored, "SELECT COUNT(*) n FROM sessions", &[]).unwrap(), 0);
+    assert_eq!(count(&restored, "SELECT COUNT(*) n FROM users", &[]).unwrap(), 1);
+    drop(restored);
+    db.execute("UPDATE users SET active=0", []).unwrap();
+    let locked = dir.join("locked.db");
+    backup(&source, &locked).unwrap();
+    assert!(prepare_restore(&locked).is_err());
+    drop(db);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[cfg(test)]

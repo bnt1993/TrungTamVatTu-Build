@@ -114,7 +114,7 @@ $exe = Join-Path $dist 'TrungTamVatTu.Desktop.exe'
 Set-ReleaseSignature $exe
 foreach ($file in @($env:RUST_SERVER_BIN,$exe)) {
     $meta = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
-    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^4\.0\.0(\.|$)') {
+    if ($meta.CompanyName -ne 'BNT Works' -or $meta.FileVersion -notmatch '^4\.1\.0(\.|$)') {
         throw "Invalid publisher or version in $file"
     }
 }
@@ -165,4 +165,4 @@ Copy-Item -LiteralPath RECOVERY-377.md -Destination $release
 Copy-Item -LiteralPath docs/HUONG-DAN-377.md -Destination $release
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 "$hash  TrungTamVatTu.Desktop.exe" | Set-Content -Path "$release\SHA256.txt" -Encoding ASCII
-Write-Host "BNT Works Desktop v4.0.0 x64 SHA256 $hash"
+Write-Host "BNT Works Desktop v4.1.0 x64 SHA256 $hash"

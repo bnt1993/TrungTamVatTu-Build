@@ -15,14 +15,14 @@ jobs:
     steps:
       - checkout
       - run:
-          name: Test direct server port 3000, LAN status, browser login, desktop TLS, recovery, Excel and package Desktop 4.0.0
+          name: Test direct server port 3000, LAN status, browser login, desktop TLS, recovery, Excel and package Desktop 4.1.0
           no_output_timeout: 25m
           command: |
             $ErrorActionPreference = 'Stop'
             & .\.circleci\build.ps1
       - store_artifacts:
           path: release
-          destination: V4.0.0-Windows-x64
+          destination: V4.1.0-Windows-x64
 
 workflows:
   desktop-390:

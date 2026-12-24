@@ -1,4 +1,4 @@
-# Trung tâm Vật tư V4.0.0
+# Trung tâm Vật tư V4.1.0
 
 ## Trước khi nâng cấp
 
@@ -57,7 +57,7 @@ https://kho.example.com {
 
 3. Chọn **Máy chính**, nhập địa chỉ HTTPS gốc vào ô địa chỉ chia sẻ, chẳng hạn `https://kho.example.com`. Nhấn **Tiếp tục**. Nếu đang thay đổi kết nối, mở lại ứng dụng.
 
-4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 4.0.0 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
+4. Từ máy trạm kiểm tra https://kho.example.com/health trả phiên bản 4.1.0 và chứng chỉ hợp lệ. Chọn **Máy trạm**, nhập cùng địa chỉ gốc HTTPS. Thay địa chỉ HTTP cũ. Không bỏ qua cảnh báo chứng chỉ. Kiểm tra thông báo trên máy trạm sau khi chuyển địa chỉ. Chỉ chạy một Máy chính.
 
 ## Tài khoản
 

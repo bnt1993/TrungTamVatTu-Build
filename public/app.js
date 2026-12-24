@@ -194,6 +194,28 @@ function placeCart(){
 }
 phoneLayout.addEventListener('change',()=>{closeHeaderMenu();placeCart();});
 $('warehouse-home').onclick=()=>switchTab('st');
+// The menu follows the window width until someone picks a size. Wide and narrow windows keep separate choices.
+const wideWindow=matchMedia('(min-width: 1280px)'),sideFrame=document.querySelector('.side-frame');
+const menuKey=()=>wideWindow.matches?'lx02-menu':'lx02-menu-narrow';
+function menuState(){
+  const open=sideFrame.getBoundingClientRect().width>100,label=open?'Thu gọn menu':'Mở rộng menu',button=$('menu-toggle');
+  button.setAttribute('aria-expanded',String(open));
+  button.setAttribute('aria-label',label);button.title=label;
+  return open;
+}
+function restoreMenu(){
+  let saved='';
+  try{saved=localStorage.getItem(menuKey());}catch{}
+  if(saved==='open'||saved==='closed')$('app').dataset.menu=saved;else delete $('app').dataset.menu;
+  menuState();
+}
+$('menu-toggle').onclick=()=>{
+  const next=menuState()?'closed':'open';
+  $('app').dataset.menu=next;
+  try{localStorage.setItem(menuKey(),next);}catch{/* The menu still changes when storage is unavailable. */}
+  menuState();
+};
+wideWindow.addEventListener('change',restoreMenu);
 $('account-theme').onclick=()=>theme(document.documentElement.dataset.theme==='dark'?'light':'dark');
 $('account-controls').addEventListener('click',e=>{
   if(e.target.closest('#pw-btn,#out'))closeHeaderMenu();
@@ -222,7 +244,7 @@ function start(){
   const keeper=me.material_requests&&me.role==='keeper';
   const openInbox=keeper&&(pushOpenInbox||new URLSearchParams(location.search).get('view')==='inbox');
   pushOpenInbox=false;
-  show('app');ops.start();switchTab(openInbox?'inbox':'st');
+  show('app');restoreMenu();restorePane();ops.start();switchTab(openInbox?'inbox':'st');
   $('push-toggle').hidden=!keeper;
   if(keeper)refreshPushSettings();
   $('request-log').hidden=!me.material_requests||me.role!=='admin'||!!me.scope;
@@ -253,7 +275,7 @@ function switchTab(t){
   }
   for(const id of ['st','usage','set','database','us','audit','requests','inbox','searches'])$(id).hidden=id!==t;
   $('app').dataset.tab=t;$('bar-title').textContent=b.title;
-  placeCart();ops.tabChanged();
+  menuState();placeCart();ops.tabChanged();
   if(t==='inbox')notice.hidden=true;
   if(t==='searches'){
     lastRecordedSearch='';
@@ -1529,12 +1551,12 @@ $('quantity-form').onsubmit=async e=>{
 };
 const requestFilterKeys=['from','to','id','sap','search','status','type','transfer'];
 // Separate field values for personal history and the warehouse inbox.
-for(const field of $('request-filters').children){
+for(const field of $('request-filters').querySelectorAll(':scope>div')){
   const copy=field.cloneNode(true);
   const input=copy.querySelector('input,select');
   input.id=input.id.replace(/^rq-/,'history-');
   copy.querySelector('label').htmlFor=input.id;
-  $('history-filters').append(copy);
+  $('history-clear').before(copy);
 }
 function requestQuery(inbox=true){
   const query=new URLSearchParams();
@@ -1555,9 +1577,9 @@ function setHistoryExport(query){
 for(const [tab,prefix] of [['inbox','rq-'],['requests','history-']]){
   for(const key of requestFilterKeys)$(prefix+key).oninput=()=>{requestPages[tab]=1;refreshRequests(tab);};
 }
-$('history-clear').onclick=()=>{
-  for(const key of requestFilterKeys)$('history-'+key).value='';
-  requestPages.requests=1;refreshRequests('requests');
+for(const [tab,prefix] of [['inbox','rq-'],['requests','history-']])$(prefix+'clear').onclick=()=>{
+  for(const key of requestFilterKeys)$(prefix+key).value='';
+  requestPages[tab]=1;refreshRequests(tab);
 };
 function requestState(row){
   return row.deleted_by?'deleted':row.cancelled_by?'cancelled':row.returned_by?'returned':row.confirmed_by?(row.request_type==='loan'?'loaned':'confirmed'):'pending';
@@ -1675,8 +1697,9 @@ async function refreshRequests(tab){
       $('unread-count').hidden=true;
     }
     requestPages[tab]=data.page;
-    const pager=$(tab+'-pages'),[prev,label,next]=pager.children;
-    pager.hidden=data.pages<2;
+    const pager=$(tab+'-pages'),[prev,label,next]=pager.lastElementChild.children,before=(data.page-1)*data.size;
+    pager.hidden=!data.total;
+    pager.firstElementChild.textContent=num(before+1)+'–'+num(before+list.length)+' / '+num(data.total)+' dòng';
     label.textContent=data.page+' / '+data.pages;
     prev.disabled=data.page<=1;next.disabled=data.page>=data.pages;
     for(const [button,delta] of [[prev,-1],[next,1]])button.onclick=()=>{
@@ -1996,7 +2019,7 @@ function renderHistory(){
   historyPage=Math.max(1,Math.min(historyPage,pages));
   $('hist-count').textContent=rows.length+' / '+historyRows.length+' bộ lọc · '+historyRows.filter(r=>r.pinned).length+' đã ghim';
   $('hist-clear').disabled=!historyRows.some(r=>!r.pinned);
-  $('hist-pages').hidden=pages<2;$('hist-page').textContent=historyPage+' / '+pages;
+  $('hist-pages').hidden=!rows.length;$('hist-range').textContent=num((historyPage-1)*10+1)+'–'+num(Math.min(historyPage*10,rows.length))+' / '+num(rows.length)+' dòng';$('hist-page').textContent=historyPage+' / '+pages;
   $('hist-prev').disabled=historyPage===1;$('hist-next').disabled=historyPage===pages;
   box.replaceChildren();
   if(!rows.length)box.textContent=from&&to&&from>to?'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.':historyRows.length?'Không có lượt tìm kiếm phù hợp.':'Chưa có lượt tìm kiếm.';
@@ -2072,7 +2095,7 @@ function displayItem(row){
   inspector.hidden=false;
   $('item-name').title=$('item-name').textContent=row.descr||row.material;
   $('item-id').textContent=row.material;
-  $('item-bin').textContent='vị trí '+row.bin;
+  $('item-bin').innerHTML='Vị trí <strong>'+esc(row.bin)+'</strong>';
   $('item-request').hidden=!me.material_requests;
   $('item-cart').hidden=!ops.enabled();
   const level=stockLevel(row),badge=$('item-level');
@@ -2154,6 +2177,38 @@ photoView.onkeydown=e=>{
 $('item-request').onclick=()=>{if(currentItem&&me?.material_requests)quantityDialog(currentItem,false);};
 $('item-history').onclick=()=>{if(currentItem)showUsage(currentItem.material);};
 $('item-cart').onclick=()=>{if(currentItem)ops.add(currentItem);};
+// The details pane can be widened for photos. The choice is kept on this computer.
+const paneGrip=$('pane-grip'),paneKey='lx02-details-width',paneBox=inspector.parentElement;
+function setPane(width){
+  if(width)paneBox.style.setProperty('--pane',Math.max(320,Math.min(640,Math.round(width)))+'px');
+  else paneBox.style.removeProperty('--pane');
+}
+function savePane(){
+  const value=paneBox.style.getPropertyValue('--pane');
+  try{if(value)localStorage.setItem(paneKey,parseInt(value,10));else localStorage.removeItem(paneKey);}catch{/* Resizing still works when storage is unavailable. */}
+}
+function restorePane(){
+  let saved=0;
+  try{saved=Number(localStorage.getItem(paneKey));}catch{}
+  setPane(saved>=320&&saved<=640?saved:0);
+}
+const paneWidth=()=>inspector.getBoundingClientRect().width;
+let paneDrag=null;
+paneGrip.onpointerdown=e=>{
+  if(e.button!==0||!e.isPrimary)return;
+  e.preventDefault();paneGrip.focus({preventScroll:true});paneGrip.setPointerCapture(e.pointerId);
+  paneDrag={x:e.clientX,width:paneWidth()};paneGrip.classList.add('dragging');
+};
+paneGrip.onpointermove=e=>{if(paneDrag&&e.clientX!==paneDrag.x){paneDrag.moved=true;setPane(paneDrag.width+paneDrag.x-e.clientX);}};
+paneGrip.onlostpointercapture=()=>{if(paneDrag?.moved)savePane();paneDrag=null;paneGrip.classList.remove('dragging');};
+paneGrip.ondblclick=()=>{setPane(0);savePane();};
+paneGrip.onkeydown=e=>{
+  const step={ArrowLeft:16,ArrowRight:-16}[e.key];
+  if(!step&&e.key!=='Home'&&e.key!=='End')return;
+  e.preventDefault();
+  setPane(step?paneWidth()+step:e.key==='Home'?320:640);savePane();
+};
+new ResizeObserver(()=>paneGrip.setAttribute('aria-valuenow',Math.round(paneWidth()))).observe(inspector);
 $('hide-inspector').onclick=()=>{if(closeItemSheet())return;clearItem();stockScroller.focus({preventScroll:true});};
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&!e.defaultPrevented&&!document.querySelector('dialog[open]')&&closeItemSheet())e.preventDefault();

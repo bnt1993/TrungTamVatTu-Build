@@ -61,7 +61,7 @@ function clearSession(){
   $('photo-settings').hidden=$('choose-photo-folder').hidden=true;
   $('folder-path').textContent='';
   message('folder-result');
-  ++autoImportCheck;
+  ++autoImportCheck;stopLx02Watch();
   $('import-folder-settings').hidden=true;$('import-folder-path').textContent='';
   $('auto-import-rows').replaceChildren();
   clearIssued();clearInterval(resetTimer);resetTicket=null;pendingVersion++;
@@ -249,6 +249,7 @@ function start(){
   if(keeper)refreshPushSettings();
   $('request-log').hidden=!me.material_requests||me.role!=='admin'||!!me.scope;
   if(me.material_requests)startRequestUpdates();
+  startLx02Watch();
   clearInterval(resetTimer);
   if(me.role==='admin'&&!me.scope&&me.password_requests){
     loadPending();
@@ -806,7 +807,7 @@ function bindImport(prefix,fileId,url,source){
       }else message(msgId,'Đã lưu phiên #'+num(result.batch)+' · '+num(result.added)+' mới · '+num(result.updated)+' cập nhật · '+num(result.unchanged)+' không đổi'+(result.zeroed!=null?' · '+num(result.zeroed)+' về 0':'')+(result.errorCount?' · Bỏ qua '+num(result.errorCount)+' dòng lỗi':''),true);
       $(errorsId).innerHTML=(result.warnings||[]).map(w=>'<p class="muted">'+esc(w)+'</p>').join('')
         +(result.errors?.length?'<details><summary>Xem các dòng lỗi được ghi nhận (tối đa 30)</summary>'+errorRows({details:result})+'</details>':'');
-      if(source==='stock')page=1;
+      if(source==='stock'){page=1;checkLx02();}
       refreshImport();
     }catch(err){
       if(user===me){
@@ -1252,7 +1253,87 @@ $('choose-photo-folder').onclick=()=>{
   window.chrome.webview.postMessage('choose-photo-folder');
 };
 let autoImportCheck=0;
-const autoImportStates={pending:'Chờ duyệt',done:'Đã nhập',failed:'Không đọc được',rejected:'Đã bỏ qua'};
+const autoImportStates={pending:'Chờ cập nhật',done:'Đã cập nhật',failed:'Không đọc được',rejected:'Đã bỏ qua'};
+// The notice for a newer LX02 workbook follows the user on every page.
+let lx02Seq=0,lx02Timer,lx02HideTimer,lx02File=null,lx02Later=0,lx02Shown='';
+const canUpdateStock=()=>!!me&&!me.must&&!me.scope&&['admin','keeper'].includes(me.role);
+const importCounts=s=>num(s.added)+' mới · '+num(s.updated)+' cập nhật · '+num(s.zeroed)+' về 0';
+function stopLx02Watch(){
+  clearInterval(lx02Timer);clearTimeout(lx02HideTimer);++lx02Seq;
+  lx02File=null;lx02Later=0;lx02Shown='';$('lx02-notice').hidden=true;
+  $('lx02-file').textContent=$('lx02-detail').textContent=$('lx02-msg').textContent='';
+}
+function startLx02Watch(){
+  stopLx02Watch();
+  if(!canUpdateStock())return;
+  checkLx02();
+  lx02Timer=setInterval(()=>{if(!document.hidden)checkLx02();},20000);
+}
+async function checkLx02(){
+  if(!canUpdateStock())return;
+  const user=me,seq=++lx02Seq;
+  try{
+    const {file}=await api('/api/auto-import?summary=1');
+    if(user===me&&seq===lx02Seq)showLx02(file);
+  }catch{} // The next round tries again.
+}
+function showLx02(file){
+  const key=file?file.id+':'+file.state+':'+JSON.stringify(file.stats):'';
+  const changed=key!==lx02Shown;
+  lx02Shown=key;lx02File=file;
+  if(!file||file.id===lx02Later){
+    // Leave the "updated" confirmation up until its own timer closes it.
+    if(!$('lx02-actions').hidden||file)$('lx02-notice').hidden=true;
+    return;
+  }
+  if(!changed)return;
+  clearTimeout(lx02HideTimer);
+  const failed=file.state==='failed';
+  $('lx02-title').textContent=failed?'Không đọc được file LX02 mới':'Có file LX02 mới';
+  $('lx02-file').textContent=file.file;
+  $('lx02-detail').textContent=failed?file.detail:importCounts(file.stats);
+  $('lx02-msg').textContent='';
+  $('lx02-actions').hidden=false;$('lx02-update').hidden=failed;
+  $('lx02-later').textContent=failed?'Đóng':'Để sau';
+  $('lx02-notice').hidden=false;
+  if(tabId==='set')checkAutoImport();
+}
+// Applies a waiting workbook and refreshes whatever is on screen.
+async function applyLx02(id){
+  await send('/api/auto-import',{id,action:'approve'});
+  if(tabId==='st'){page=1;load();}
+  if(tabId==='set'){checkAutoImport();loadImportLog();}
+}
+$('lx02-later').onclick=()=>{lx02Later=lx02File?.id||0;$('lx02-notice').hidden=true;};
+$('lx02-update').onclick=()=>{
+  const file=lx02File,user=me;if(!file)return;
+  const zeroed=Number(file.stats?.zeroed||0);
+  if(zeroed&&!confirm('Cập nhật từ file này? '+num(zeroed)+' dòng tồn sẽ về 0.'))return;
+  busy($('lx02-update'),async()=>{
+    $('lx02-msg').textContent='';
+    $('lx02-detail').textContent='Đang cập nhật tồn kho, vui lòng đợi.';
+    try{
+      await applyLx02(file.id);
+      if(user!==me)return;
+      $('lx02-title').textContent='Đã cập nhật tồn kho';
+      $('lx02-detail').textContent=importCounts(file.stats);
+      $('lx02-actions').hidden=true;$('lx02-notice').hidden=false;
+      lx02HideTimer=setTimeout(()=>{$('lx02-notice').hidden=true;},5000);
+      checkLx02();
+    }catch(err){
+      if(user!==me)return;
+      $('lx02-msg').textContent=err.message;
+      lx02Shown='';
+      // Show the recalculated numbers, or remove a file that no longer applies.
+      try{
+        const {file:next}=await api('/api/auto-import?summary=1');
+        if(user!==me)return;
+        if(next){showLx02(next);$('lx02-msg').textContent=err.message;}
+        else{$('lx02-detail').textContent='';$('lx02-update').hidden=true;$('lx02-later').textContent='Đóng';}
+      }catch{$('lx02-detail').textContent=importCounts(file.stats);}
+    }
+  });
+};
 async function checkAutoImport(){
   const user=me,seq=++autoImportCheck,section=$('import-folder-settings');
   section.hidden=!user||!!user.scope||!['admin','keeper'].includes(user.role);
@@ -1269,30 +1350,30 @@ async function checkAutoImport(){
     $('clear-import-folder').hidden=!local||!info.enabled;
     $('auto-import-rows').innerHTML=info.rows.slice(0,5).map(r=>{
       const s=r.stats||{};
-      const counts=s.added===undefined?'':num(s.added)+' mới · '+num(s.updated)+' cập nhật · '+num(s.zeroed)+' về 0';
+      const counts=s.added===undefined?'':importCounts(s);
       return '<p><strong>'+esc(r.file)+'</strong> · '+esc(autoImportStates[r.state]||r.state)+' · '+esc(stamp(r.at))+
         '<small class="muted"> '+esc([counts,r.detail].filter(Boolean).join(' · '))+'</small>'+
-        (r.state==='pending'?' <button type="button" class="compact primary" data-auto="approve" data-id="'+Number(r.id)+'" data-zeroed="'+Number(s.zeroed||0)+'">Duyệt nhập</button> <button type="button" class="compact" data-auto="reject" data-id="'+Number(r.id)+'">Bỏ qua</button>':'')+'</p>';
+        (r.state==='pending'?' <button type="button" class="compact primary" data-auto="approve" data-id="'+Number(r.id)+'" data-zeroed="'+Number(s.zeroed||0)+'">Cập nhật</button> <button type="button" class="compact" data-auto="reject" data-id="'+Number(r.id)+'">Bỏ qua</button>':'')+'</p>';
     }).join('');
   }catch(err){if(seq===autoImportCheck&&me===user)message('import-folder-msg',err.message);}
 }
 $('auto-import-rows').onclick=e=>{
   const button=e.target.closest('[data-auto]');if(!button)return;
   const {auto:action,id,zeroed}=button.dataset,user=me;
-  if(action==='approve'&&!confirm('Nhập file này? '+num(zeroed)+' dòng tồn sẽ về 0.'))return;
+  if(action==='approve'&&Number(zeroed)&&!confirm('Cập nhật từ file này? '+num(zeroed)+' dòng tồn sẽ về 0.'))return;
   busy(button,async()=>{
     message('import-folder-msg');
     try{
       await send('/api/auto-import',{id:Number(id),action});
-      if(me===user)message('import-folder-msg',action==='approve'?'Đã nhập LX02.':'Đã bỏ qua file.',true);
+      if(me===user)message('import-folder-msg',action==='approve'?'Đã cập nhật tồn kho từ file.':'Đã bỏ qua file.',true);
     }catch(err){if(me===user)message('import-folder-msg',err.message);}
-    if(me===user){checkAutoImport();loadImportLog();}
+    if(me===user){checkAutoImport();loadImportLog();checkLx02();}
   });
 };
 $('check-import-folder').onclick=()=>{message('import-folder-msg');checkAutoImport();};
 $('choose-import-folder').onclick=()=>{if(canMoveStorage())window.chrome.webview.postMessage('choose-import-folder');};
 $('clear-import-folder').onclick=()=>{
-  if(canMoveStorage()&&confirm('Tắt tự nhập LX02?'))window.chrome.webview.postMessage('clear-import-folder');
+  if(canMoveStorage()&&confirm('Tắt theo dõi thư mục LX02?'))window.chrome.webview.postMessage('clear-import-folder');
 };
 function refreshImport(){
   refreshStorage();
@@ -1899,13 +1980,14 @@ document.addEventListener('visibilitychange',()=>{
   if(!document.hidden&&me&&!me.must&&!$('app').hidden){
     if(requestStream?.readyState===2)startRequestUpdates();
     else window.checkWarehouseInbox?.();
+    checkLx02();
   }
 });
 window.chrome?.webview?.addEventListener('message',event=>{
   if(typeof event.data==='string'&&event.data.startsWith('import-folder:')&&canMoveStorage()){
     const result=event.data.slice('import-folder:'.length);
     if(result==='cancelled')return;
-    message('import-folder-msg',result==='saved'?'Đã lưu. Ứng dụng sẽ kiểm tra thư mục trong ít phút.':result==='cleared'?'Đã tắt tự nhập LX02.':
+    message('import-folder-msg',result==='saved'?'Đã lưu. Ứng dụng sẽ kiểm tra thư mục trong ít phút.':result==='cleared'?'Đã tắt theo dõi thư mục LX02.':
       result==='denied'?'Cần quyền quản trị toàn kho.':'Chưa lưu được thư mục. Kiểm tra kết nối và quyền truy cập.',result==='saved'||result==='cleared');
     checkAutoImport();
     return;

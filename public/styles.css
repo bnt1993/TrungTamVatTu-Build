@@ -1230,3 +1230,10 @@ tr[data-state=pending] .request-row-actions>[data-op=confirm][data-op]:not([data
   #feedback,#copy-status:not(:empty){bottom:calc(84px + env(safe-area-inset-bottom))}
   .app-footer{padding-inline:16px}
 }
+
+/* A newer LX02 workbook is waiting in the chosen folder. */
+#lx02-notice{position:fixed;z-index:21;right:16px;top:72px;width:min(380px,calc(100vw - 32px));padding:14px 15px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:10px;box-shadow:0 8px 30px #0003;max-height:70dvh;overflow:auto}
+#lx02-notice p{margin:6px 0 0;overflow-wrap:anywhere}
+#lx02-notice .message:empty{display:none}
+#lx02-notice .actions{margin-top:12px;display:flex;gap:8px;justify-content:flex-end}
+#lx02-notice .actions[hidden]{display:none}

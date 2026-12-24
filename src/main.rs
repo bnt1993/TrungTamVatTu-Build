@@ -27,7 +27,29 @@ const MAX_IMPORT_FILES:usize=10;
 struct AppState{shutdown:tokio::sync::watch::Receiver<bool>,reset_limiter:Arc<accounts::Limiter>,changes:tokio::sync::broadcast::Sender<(String,String)>,db:PathBuf,secure:bool,origin:Option<String>,trust_proxy:bool,limiter:Arc<accounts::Limiter>,uploads:Arc<Semaphore>,inputs:Arc<Semaphore>,slots:Arc<Semaphore>,push:Option<Arc<push::Config>>}
 struct Upload{files:Vec<(String,Bytes)>,fields:Q}
 struct Input{json:Value,upload:Option<Upload>}
-fn reply(v:Value)->Result<Response>{Ok(Json(v).into_response())}
+// Keeps the serialised reply so a large one can be compressed for the client.
+#[derive(Clone)]
+struct JsonBody(axum::body::Bytes);
+fn reply(v:Value)->Result<Response>{
+    let body=axum::body::Bytes::from(serde_json::to_vec(&v)?);
+    let mut response=Response::new(Body::from(body.clone()));
+    response.headers_mut().insert(header::CONTENT_TYPE,HeaderValue::from_static("application/json"));
+    response.extensions_mut().insert(JsonBody(body));
+    Ok(response)
+}
+fn compress(mut response:Response)->Response{
+    use std::io::Write;
+    let Some(JsonBody(body))=response.extensions_mut().remove::<JsonBody>() else{return response};
+    if body.len()<1024{return response}
+    let mut gz=flate2::write::GzEncoder::new(Vec::new(),flate2::Compression::fast());
+    let Ok(packed)=gz.write_all(&body).and_then(|_|gz.finish()) else{return response};
+    let headers=response.headers_mut();
+    headers.insert(header::CONTENT_ENCODING,HeaderValue::from_static("gzip"));
+    headers.insert(header::VARY,HeaderValue::from_static("Accept-Encoding"));
+    headers.remove(header::CONTENT_LENGTH);
+    *response.body_mut()=Body::from(packed);
+    response
+}
 fn headerstr<'a>(h:&'a HeaderMap,k:&str)->&'a str{h.get(k).and_then(|v|v.to_str().ok()).unwrap_or("")}
 fn cookie(h:&HeaderMap)->String{headerstr(h,"cookie").split(';').map(str::trim).find_map(|v|v.strip_prefix("sid=")).filter(|s|s.len()==64&&s.bytes().all(|b|b.is_ascii_hexdigit())).unwrap_or("").to_owned()}
 fn with_cookie(mut r: Response, token: &str, secure: bool, max_age: Option<i64>) -> Result<Response> {
@@ -299,7 +321,7 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                 download("lx02.csv","text/csv; charset=utf-8",query::csv(&headers,&values).into_bytes())
             }else{xlsx("lx02",&headers,&values,"Ton kho LX02")}
         },
-        "/api/auto-import"=>{guard(&["admin","keeper"])?;require_global(&u)?;reply(auto_import::status(db,&s.db,role=="admin")?)},
+        "/api/auto-import"=>{guard(&["admin","keeper"])?;require_global(&u)?;if q(qv,"summary")=="1"{reply(auto_import::summary(db,&s.db)?)}else{reply(auto_import::status(db,&s.db,role=="admin")?)}},
         "/api/prices/template.xlsx"=>{
             guard(&["admin","keeper"])?;require_global(&u)?;
             xlsx("mau-gia-vat-tu",excel::PRICE_H,&[],"Gia vat tu")
@@ -687,6 +709,7 @@ async fn api(State(s):State<AppState>,ConnectInfo(addr):ConnectInfo<SocketAddr>,
             Err(e)=>secure_headers(Error::internal(e).into_response(),&s)
         }
     }
+    let gzip=accepts_gzip(req.headers());
     let upload=headerstr(req.headers(),"content-type").to_ascii_lowercase().starts_with("multipart/form-data");
     let busy=||secure_headers(Error::new(503,"Máy chủ đang bận. Vui lòng thử lại.").into_response(),&s);
     let mut bulk=None;
@@ -731,7 +754,7 @@ async fn api(State(s):State<AppState>,ConnectInfo(addr):ConnectInfo<SocketAddr>,
     drop(input_slot);
     let permit=match tokio::time::timeout(Duration::from_secs(4),s.slots.clone().acquire_owned()).await{Ok(Ok(p))=>p,_=>return secure_headers(Error::new(503,"Máy chủ đang bận. Vui lòng thử lại.").into_response(),&s)};
     let copy=s.clone();
-    let r=tokio::task::spawn_blocking(move||{let _permits=(permit,bulk);dispatch(&copy,&method,&path,&qv,&token,&ip,i)}).await;
+    let r=tokio::task::spawn_blocking(move||{let _permits=(permit,bulk);dispatch(&copy,&method,&path,&qv,&token,&ip,i).map(|r|if gzip{compress(r)}else{r})}).await;
     let response=match r{Ok(Ok(v))=>v,Ok(Err(e))=>e.into_response(),Err(e)=>Error::internal(e).into_response()};
     secure_headers(response,&s)
 }

@@ -1185,10 +1185,11 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     const font=await visitor.request('/fonts/be-vietnam-pro-400.woff');
     assert.equal(font.status,200);assert.equal(font.headers.get('content-type'),'font/woff');
   });
-  await t.test('V3.9 · Tự nhập LX02 từ thư mục, chờ duyệt khi có dòng về 0',async()=>{
+  await t.test('LX02 trong thư mục: báo có file mới, chỉ cập nhật khi bấm nút',async()=>{
     const route='/api/auto-import',folder=path.join(dir,'LX02 tu nhap'),config=path.join(dir,'import-folder.txt');
     const guest=await cartOwner('auto39');
     status(await guest.request(route),403);
+    status(await guest.request(route+'?summary=1'),403);
     status(await raw(guest,route,{id:1,action:'approve'}),403);
     status(await raw(visitor,route,{id:1,action:'approve'}),401);
     assert.equal(status(await admin.request(route),200).enabled,false);
@@ -1202,12 +1203,21 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
       }
       assert.fail('Chưa thấy '+file);
     };
+    const waiting=async()=>status(await keeper.request(route+'?summary=1'),200).file;
     const qty=material=>db.prepare('SELECT qty FROM stock WHERE material=?').get(material)?.qty;
+    const imports=()=>db.prepare('SELECT COUNT(*) n FROM imports').get().n;
     try{
+      const before=imports();
       fs.writeFileSync(path.join(folder,'1.xlsx'),mk([row('AUTO-1','0101-A',5),row('AUTO-2','0101-A',3)]));
-      await wait('1.xlsx','done');
-      assert.equal(qty('AUTO-1'),5);
-      assert.equal(db.prepare('SELECT uid FROM imports ORDER BY id DESC LIMIT 1').get().uid,'(tự động)');
+      const first=await wait('1.xlsx','pending');
+      // Nothing changes until someone presses the button.
+      assert.equal(first.stats.added,2);
+      assert.equal(qty('AUTO-1'),undefined);assert.equal(imports(),before);
+      assert.equal((await waiting()).id,first.id);
+      status(await raw(keeper,route,{id:first.id,action:'approve'}),200);
+      assert.equal(qty('AUTO-1'),5);assert.equal(await waiting(),null);
+      assert.equal(db.prepare('SELECT uid FROM imports ORDER BY id DESC LIMIT 1').get().uid,'keeper');
+
       fs.writeFileSync(path.join(folder,'2.xlsx'),mk([row('AUTO-1','0101-A',7)]));
       const held=await wait('2.xlsx','pending');
       assert.equal(held.stats.zeroed,1);
@@ -1215,13 +1225,55 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
       status(await raw(keeper,route,{id:held.id,action:'approve'}),200);
       assert.equal(qty('AUTO-1'),7);assert.equal(qty('AUTO-2'),0);
       status(await raw(keeper,route,{id:held.id,action:'approve'}),409);
-      // Saved before the approval above: newer than 2.xlsx, so it must not be skipped.
-      const third=path.join(folder,'3.xlsx'),saved=new Date(fs.statSync(path.join(folder,'2.xlsx')).mtimeMs+20);
-      fs.writeFileSync(third,'không phải Excel');fs.utimesSync(third,saved,saved);
-      await wait('3.xlsx','failed');
-      assert.equal(qty('AUTO-1'),7);
+
+      // A manual upload after the file was saved makes the waiting file obsolete.
+      fs.writeFileSync(path.join(folder,'3.xlsx'),mk([row('AUTO-1','0101-A',8),row('AUTO-2','0101-A',1)]));
+      const old=await wait('3.xlsx','pending');
+      await new Promise(done=>setTimeout(done,30));
+      const manual=mk([row('AUTO-1','0101-A',9),row('AUTO-2','0101-A',2)]);
+      status(await confirm(admin,manual,status(await upload(admin,'/api/import/preview',manual),200)),200);
+      assert.equal(await waiting(),null);
+      assert.equal(status(await admin.request(route),200).rows.find(r=>r.id===old.id).state,'rejected');
+      status(await raw(keeper,route,{id:old.id,action:'approve'}),409);
+      assert.equal(qty('AUTO-1'),9);
+
+      fs.writeFileSync(path.join(folder,'4.xlsx'),'không phải Excel');
+      await wait('4.xlsx','failed');
+      assert.equal((await waiting()).state,'failed');
+      assert.equal(qty('AUTO-1'),9);
       const info=status(await keeper.request(route),200);
       assert.equal(info.enabled,true);assert.equal(info.path,undefined);
     }finally{fs.rmSync(config,{force:true});}
+  });
+  await t.test('Số đếm trên tab đổi ngay sau mỗi lần nhập; dữ liệu bảng được nén',async()=>{
+    const url='/api/stock?view=lookup&page=1&size=50';
+    const levels=async()=>status(await admin.request(url),200).levels;
+    const load=async rows=>{const file=mk(rows);status(await confirm(admin,file,status(await upload(admin,'/api/import/preview',file),200)),200);};
+    await load([row('CACHE-1','0101-A',0),row('CACHE-2','0101-A',4)]);
+    const before=await levels();
+    assert.deepEqual(await levels(),before);
+    await load([row('CACHE-1','0101-A',0),row('CACHE-2','0101-A',0)]);
+    const after=await levels();
+    assert.equal(after.all,before.all);assert.equal(after.zero,before.zero+1);
+    const plan=mk([['CACHE-9','PD',1,10,'']],['Material','Type order','Min lot size','Reorder point','Part No']);
+    await load([row('CACHE-1','0101-A',0),row('CACHE-2','0101-A',0),row('CACHE-9','0101-A',3)]);
+    const unplanned=await levels();
+    status(await upload(admin,'/api/usage/import/total',plan,{mode:'direct'}),200);
+    const planned=await levels();
+    assert.equal(planned.unset,unplanned.unset-1);assert.equal(planned.below,unplanned.below+1);
+
+    // Replies under 1 KB are sent as they are, so give the page enough rows.
+    const add=db.prepare("INSERT INTO stock(material,plant,sloc,bin,qty,uom) VALUES(?,'P1','S1','Z-PACK',1,'EA')");
+    for(let i=0;i<30;i++)add.run('PACK-'+i);
+    const packed=await admin.request(url,{headers:{'Accept-Encoding':'gzip'}});
+    assert.equal(packed.status,200);
+    assert.equal(packed.headers.get('content-encoding'),'gzip');
+    assert.equal(packed.headers.get('vary'),'Accept-Encoding');
+    assert.ok(Array.isArray(packed.data.rows));
+    const plain=await admin.request(url,{headers:{'Accept-Encoding':'gzip;q=0'}});
+    assert.equal(plain.headers.get('content-encoding'),null);
+    const small=await admin.request('/api/me',{headers:{'Accept-Encoding':'gzip'}});
+    assert.equal(small.headers.get('content-encoding'),null);
+    db.exec("DELETE FROM stock WHERE bin='Z-PACK'");
   });
 });

@@ -1,5 +1,5 @@
-// Imports the newest LX02 workbook from a folder chosen on the host machine.
-// Nothing is applied automatically when it would set a balance to zero.
+// Watches a folder chosen on the host machine for a newer LX02 workbook.
+// It only reports the file; stock changes when a keeper or admin presses update.
 use crate::{common::*, data, excel};
 use rusqlite::{params, Connection, TransactionBehavior};
 use serde_json::{json, Value};
@@ -11,21 +11,6 @@ use std::{
 };
 
 const LIMIT: u64 = 30 * 1024 * 1024;
-// Parentheses are not valid in an account ID, so this can never be a user.
-const ACTOR: &str = "(tự động)";
-
-pub fn initialize(db: &Connection) -> Result<()> {
-    db.execute_batch(
-        "CREATE TABLE IF NOT EXISTS auto_imports(
-            id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
-            state TEXT NOT NULL CHECK(state IN ('pending','done','failed','rejected')),
-            detail TEXT NOT NULL DEFAULT '', stats TEXT NOT NULL DEFAULT '{}',
-            revision INTEGER NOT NULL, at TEXT NOT NULL, handled_by TEXT,
-            modified INTEGER NOT NULL, import_id INTEGER
-        );",
-    )?;
-    Ok(())
-}
 
 // Only the desktop application on the host writes this file.
 fn folder(db_path: &Path) -> Option<PathBuf> {
@@ -147,39 +132,62 @@ fn process(db_path: &Path, path: &Path, modified: SystemTime) -> Result<()> {
     if millis(modified) <= at {
         return Ok(());
     }
-    let (state, detail, stats, import) = match &parsed {
-        Err(e) => ("failed", text(&e.1, "error"), json!({}), None),
-        Ok(p) => {
-            let plan = data::stock_plan(&tx, &p.data, "", false)?;
-            if n(&plan, "zeroed") > 0 {
-                ("pending", format!("{} dòng tồn sẽ về 0. Cần xem và duyệt.", n(&plan, "zeroed")), plan, None)
-            } else {
-                let (stats, import) = apply(&tx, p, &file, ACTOR)?;
-                ("done", String::new(), stats, Some(import))
-            }
-        }
+    let (state, detail, stats) = match &parsed {
+        Err(e) => ("failed", text(&e.1, "error"), json!({})),
+        Ok(p) => ("pending", String::new(), data::stock_plan(&tx, &p.data, "", false)?),
     };
-    // Only the newest file can be approved.
+    // Only the newest file can be applied.
     tx.execute(
         "UPDATE auto_imports SET state='rejected',detail='Đã có file mới hơn.' WHERE state='pending'",
         [],
     )?;
     tx.execute(
-        "INSERT INTO auto_imports(file,digest,state,detail,stats,revision,at,modified,import_id) VALUES(?,?,?,?,?,?,?,?,?)",
-        params![file, digest, state, detail, stats.to_string(), revision, now(), millis(modified), import],
+        "INSERT INTO auto_imports(file,digest,state,detail,stats,revision,at,modified) VALUES(?,?,?,?,?,?,?,?)",
+        params![file, digest, state, detail, stats.to_string(), revision, now(), millis(modified)],
     )?;
     tx.commit()?;
     Ok(())
+}
+
+const OUTDATED: &str = "Đã có dữ liệu mới hơn.";
+
+// A waiting file stops counting once stock has been updated from newer data.
+fn outdate(row: &mut Value, data_age: i64) {
+    if row["state"] == "pending" && n(row, "modified") <= data_age {
+        row["state"] = json!("rejected");
+        row["detail"] = json!(OUTDATED);
+    }
+}
+
+// What the page polls for its notice. It never touches the folder, so a slow
+// network share cannot hold up the request.
+pub fn summary(db: &Connection, db_path: &Path) -> Result<Value> {
+    let mut row = one(
+        db,
+        "SELECT id,file,state,detail,stats,at,modified FROM auto_imports ORDER BY id DESC LIMIT 1",
+        &[],
+    )?;
+    if row.is_null() || folder(db_path).is_none() {
+        return Ok(json!({"file": null}));
+    }
+    outdate(&mut row, last_import(db)?.1);
+    if row["state"] != "pending" && row["state"] != "failed" {
+        return Ok(json!({"file": null}));
+    }
+    row["stats"] = serde_json::from_str(&text(&row, "stats")).unwrap_or(json!({}));
+    Ok(json!({"file": row}))
 }
 
 pub fn status(db: &Connection, db_path: &Path, admin: bool) -> Result<Value> {
     let folder = folder(db_path);
     let mut list = rows(
         db,
-        "SELECT id,file,state,detail,stats,at,handled_by FROM auto_imports ORDER BY id DESC LIMIT 20",
+        "SELECT id,file,state,detail,stats,at,handled_by,modified FROM auto_imports ORDER BY id DESC LIMIT 20",
         &[],
     )?;
+    let data_age = last_import(db)?.1;
     for row in &mut list {
+        outdate(row, data_age);
         row["stats"] = serde_json::from_str(&text(row, "stats")).unwrap_or(json!({}));
     }
     let mut result = json!({
@@ -200,7 +208,7 @@ pub fn decide(db: &mut Connection, db_path: &Path, token: &str, body: &Value) ->
         return Err(Error::bad("Thao tác không hợp lệ."));
     }
     let gone = || Error::new(409, "Phiên này đã được xử lý hoặc có file mới hơn. Hãy tải lại.");
-    let row = one(db, "SELECT file,digest FROM auto_imports WHERE id=? AND state='pending'", &[json!(id)])?;
+    let row = one(db, "SELECT file,digest,modified FROM auto_imports WHERE id=? AND state='pending'", &[json!(id)])?;
     if row.is_null() {
         return Err(gone());
     }
@@ -229,16 +237,21 @@ pub fn decide(db: &mut Connection, db_path: &Path, token: &str, body: &Value) ->
             ("rejected", None)
         }
         Some(p) => {
-            let (revision, _) = last_import(&tx)?;
+            let (revision, data_age) = last_import(&tx)?;
+            if n(&row, "modified") <= data_age {
+                tx.execute("UPDATE auto_imports SET state='rejected',detail=? WHERE id=?", params![OUTDATED, id])?;
+                tx.commit()?;
+                return Err(Error::new(409, "Tồn kho đã được cập nhật từ dữ liệu mới hơn file này."));
+            }
             if revision != n(&current, "revision") {
                 // The operator must see the effect on the current balances first.
                 let plan = data::stock_plan(&tx, &p.data, "", false)?;
                 tx.execute(
                     "UPDATE auto_imports SET stats=?,revision=?,detail=? WHERE id=?",
-                    params![plan.to_string(), revision, format!("{} dòng tồn sẽ về 0. Cần xem và duyệt.", n(&plan, "zeroed")), id],
+                    params![plan.to_string(), revision, "Số liệu đã tính lại theo tồn hiện tại.", id],
                 )?;
                 tx.commit()?;
-                return Err(Error::new(409, "Tồn kho đã thay đổi từ lúc kiểm tra. Xem lại số liệu mới rồi duyệt."));
+                return Err(Error::new(409, "Tồn kho đã thay đổi từ lúc kiểm tra. Xem lại số liệu mới rồi cập nhật."));
             }
             ("done", Some(apply(&tx, p, &file, &uid)?))
         }

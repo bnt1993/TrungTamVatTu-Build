@@ -109,7 +109,6 @@ pub fn init(path:&Path)->Result<()>{
     }
     crate::recovery::initialize(&tx)?;
     crate::planning::initialize(&tx)?;
-    crate::auto_import::initialize(&tx)?;
     tx.execute("UPDATE users SET defhash='' WHERE defhash<>''",[])?;
     let mut password=None;
     if count(&tx,"SELECT COUNT(*) n FROM users",&[])?==0{

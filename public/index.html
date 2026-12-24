@@ -170,6 +170,11 @@
 <p id="push-message" class="message" role="status"></p>
 <div class="surface request-list-panel"><button id="mobile-request-filters" class="mobile-disclosure" type="button" aria-controls="request-filters" aria-expanded="false">Bộ lọc yêu cầu <span aria-hidden="true">▾</span></button><div class="request-filters mobile-collapsible" id="request-filters"><div><label for="rq-from">Từ ngày</label><input type="date" id="rq-from"></div><div><label for="rq-to">Đến ngày</label><input type="date" id="rq-to"></div><div><label for="rq-id">ID hoặc tài khoản</label><input id="rq-id" placeholder="ID, G128"></div><div><label for="rq-sap">Mã SAP</label><input id="rq-sap"></div><div><label for="rq-status">Trạng thái</label><select id="rq-status"><option value="">Tất cả</option><option value="pending">Chờ xác nhận</option><option value="confirmed">Đã xác nhận</option><option value="loaned">Đang mượn</option><option value="overdue">Mượn quá hạn</option><option value="returned">Đã hoàn trả</option><option value="cancelled">Đã hủy</option><option value="deleted">Đã xóa</option></select></div><div><label for="rq-type">Loại</label><select id="rq-type"><option value="">Tất cả</option><option value="receive">Nhận</option><option value="loan">Mượn</option></select></div><div><label for="rq-transfer">Transfer</label><select id="rq-transfer"><option value="">Tất cả</option><option value="pending">Chưa transfer</option><option value="done">Đã transfer</option></select></div><div><label for="rq-search">Tìm kiếm</label><input type="search" id="rq-search" placeholder="Vật tư, bin, đơn vị…"></div><button type="button" id="rq-clear">Xóa lọc</button></div><p id="request-action-message" class="message" role="status"></p><div id="keeper-list"></div><div class="pagination" id="inbox-pages" hidden><span class="muted"></span><div class="pagination-controls"><button type="button" aria-label="Trang trước" title="Trang trước">‹</button><span class="page-indicator" aria-live="polite"></span><button type="button" aria-label="Trang sau" title="Trang sau">›</button></div></div></div></section>
 <aside id="request-notice" hidden role="status"><strong></strong><ol id="pending-preview"></ol><button type="button" class="primary">Xem tất cả</button> <button type="button" id="dismiss-preview">Đóng</button></aside>
+<aside id="lx02-notice" hidden aria-labelledby="lx02-title">
+  <div role="status"><strong id="lx02-title"></strong><p id="lx02-file" class="code"></p><p id="lx02-detail"></p></div>
+  <p class="message" id="lx02-msg" role="alert"></p>
+  <div class="actions" id="lx02-actions"><button type="button" class="primary" id="lx02-update">Cập nhật</button><button type="button" id="lx02-later">Để sau</button></div>
+</aside>
 <div id="copy-status" role="status" aria-live="polite"></div>
 <div id="material-menu" hidden>
   <div class="material-menu-heading"><span class="material-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z M4 7.5l8 4.5 8-4.5 M12 12v9 M8 5.3l8 4.5"/></svg></span>
@@ -356,9 +361,9 @@
       </section>
       <section id="import-folder-settings" class="surface" aria-labelledby="import-folder-title" hidden>
         <div class="folder-details">
-          <div class="folder-heading"><h2 id="import-folder-title">Tự nhập LX02 từ thư mục</h2><span id="import-folder-state" role="status"></span></div>
+          <div class="folder-heading"><h2 id="import-folder-title">File LX02 mới trong thư mục</h2><span id="import-folder-state" role="status"></span></div>
           <p id="import-folder-path" class="code" hidden></p>
-          <p class="muted">Ứng dụng kiểm tra mỗi phút và chỉ lấy file Excel mới nhất, mới hơn lần nhập gần nhất. Nếu có dòng sẽ về 0, phiên nhập chờ duyệt.</p>
+          <p class="muted">Ứng dụng kiểm tra mỗi phút và chỉ lấy file Excel mới nhất, mới hơn lần nhập gần nhất. Có file mới sẽ hiện thông báo; tồn kho chỉ thay đổi khi bạn bấm Cập nhật.</p>
           <p class="message" id="import-folder-msg" role="status"></p>
           <div id="auto-import-rows"></div>
         </div>

@@ -67,6 +67,12 @@ Mở [Hướng dẫn khôi phục admin và chuyển kho](RECOVERY-377.md) trư�
 
 [Tải hướng dẫn sử dụng cho tài khoản User V3.8.3 có hình minh họa (PDF)](docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.8.3.pdf)
 
+[Tải hướng dẫn sử dụng cho tài khoản User V4.1.0 (PDF)](docs/Huong-dan-su-dung-Trung-tam-Vat-tu-V4.1.0.pdf)
+
+[Video hướng dẫn V4.1.0, đọc tiếng Việt, phụ đề tiếng Anh (MP4)](docs/Video-huong-dan-Trung-tam-Vat-tu-V4.1.0.mp4)
+
+Giọng đọc trong video được tạo bằng Piper vi_VN-vais1000, huấn luyện từ bộ dữ liệu VAIS-1000 ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+
 ## Đối chiếu 15 mục kiểm tra trong V3.7.7
 
 | Mục | Thay đổi |

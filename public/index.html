@@ -162,7 +162,7 @@
   <div class="surface request-list-panel">
     <button id="mobile-history-filters" class="mobile-disclosure" type="button" aria-controls="history-filters" aria-expanded="false">Bộ lọc yêu cầu <span aria-hidden="true">▾</span></button>
     <div class="request-filters mobile-collapsible" id="history-filters"><button type="button" id="history-clear">Xóa lọc</button></div>
-    <div id="mine-list"></div>
+    <p id="history-message" class="message" role="status"></p><div id="mine-list"></div>
     <div class="pagination" id="requests-pages" hidden><span class="muted"></span><div class="pagination-controls"><button type="button" aria-label="Trang trước" title="Trang trước">‹</button><span class="page-indicator" aria-live="polite"></span><button type="button" aria-label="Trang sau" title="Trang sau">›</button></div></div>
   </div>
 </section>
@@ -176,6 +176,10 @@
   <div class="actions" id="lx02-actions"><button type="button" class="primary" id="lx02-update">Cập nhật</button><button type="button" id="lx02-later">Để sau</button></div>
 </aside>
 <div id="copy-status" role="status" aria-live="polite"></div>
+<div id="request-menu" class="row-menu" hidden>
+  <div id="request-menu-title"></div>
+  <div role="menu" aria-labelledby="request-menu-title"><button type="button" role="menuitem" data-action="copy-request"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h10a1 1 0 0 1 1 1v1M14.5 11v7M11 14.5h7"/></svg>Tạo yêu cầu mới từ phiếu này</button></div>
+</div>
 <div id="material-menu" hidden>
   <div class="material-menu-heading"><span class="material-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z M4 7.5l8 4.5 8-4.5 M12 12v9 M8 5.3l8 4.5"/></svg></span>
     <div><strong id="material-menu-code"></strong><span id="material-menu-description"></span></div>

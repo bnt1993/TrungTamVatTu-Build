@@ -973,6 +973,11 @@ tr[data-state=pending] .request-row-actions>[data-op=confirm][data-op]:not([data
 .row-menu{margin:0;padding:6px;width:176px;box-sizing:border-box;position:fixed;inset:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);box-shadow:0 14px 40px #10221e33}
 #app .row-menu button{display:flex;width:100%;min-height:var(--h);justify-content:flex-start;gap:10px;border:0;background:none;color:var(--ink);font-size:14px}
 #app .row-menu button:enabled:hover{background:var(--hover)}
+#request-menu{z-index:35;width:260px;max-width:calc(100vw - 16px)}
+#request-menu-title{padding:4px 10px 8px;margin-bottom:4px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#request-menu button{display:flex;width:100%;min-height:var(--h);justify-content:flex-start;gap:10px;padding:8px 10px;border:0;border-radius:8px;background:none;color:var(--ink);font-size:14px;font-weight:600;text-align:left}
+#request-menu button:hover{background:var(--hover)}
+#request-note:read-only{opacity:.7;cursor:default}
 #app .row-menu [data-op=delete]{color:var(--danger)}
 .request-table .slip-link{background:none;padding:0;color:var(--accent);font-weight:700;text-decoration:underline;text-underline-offset:3px}
 

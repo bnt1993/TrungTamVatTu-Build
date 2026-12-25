@@ -1439,8 +1439,9 @@ function resetRequests(){
   pushSettings=null;renderPushStatus(false);message('push-message');
   $('request-count').textContent='';message('request-action-message');
   for(const key of requestFilterKeys)$('history-'+key).value='';
-  $('history-count').textContent='';
+  $('history-count').textContent='';message('history-message');
   setHistoryExport(null);
+  closeRequestMenu();
   closeMaterialMenu();clearTimeout(pollTimer);latestPending=null;editing=null;
   $('pending-preview').replaceChildren();
   notice.hidden=menu.hidden=true;
@@ -1505,13 +1506,14 @@ menu.onclick=e=>{
   if(button.dataset.action==='usage')showUsage(row.material);
   if(button.dataset.action==='create'&&me?.material_requests)quantityDialog(row,false);
 };
-function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
-  if(!isEdit&&(stockScroller.hasAttribute('aria-busy')||!rows.includes(row)))return;
+// copyOf: the old request's ID. The row then comes from that request, not the stock table.
+function quantityDialog(row,isEdit,operation=isEdit?'edit':'create',copyOf=0){
+  if(!isEdit&&!copyOf&&(stockScroller.hasAttribute('aria-busy')||!rows.includes(row)))return;
   const managed=isEdit&&operation!=='edit';
   const editable=operation==='edit'||operation==='create';
   const clientId=isEdit?undefined:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
-  editing={row,isEdit,operation,managed,clientId};
-  $('quantity-cart').hidden=isEdit||!ops.enabled();
+  editing={row,isEdit,operation,managed,clientId,copyOf};
+  $('quantity-cart').hidden=isEdit||!!copyOf||!ops.enabled();
   $('quantity-cart').onclick=()=>{
     if(isEdit||$('quantity-save').disabled)return;
     const qty=$('request-qty').valueAsNumber;
@@ -1535,7 +1537,9 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
   $('request-qty').closest('.request-fields').hidden=!editable;
   $('request-note').hidden=!editable;
   document.querySelector('label[for=request-note]').hidden=!editable;
-  for(const input of $('request-type').querySelectorAll('input'))input.disabled=!!row.returned_by;
+  for(const input of $('request-type').querySelectorAll('input'))input.disabled=!!row.returned_by||!!copyOf;
+  $('request-note').readOnly=!!copyOf;$('request-due').disabled=!!copyOf;
+  for(const button of $('due-field').querySelectorAll('[data-due]'))button.disabled=!!copyOf;
   $('action-summary').textContent=managed?[
     (row.owner_label||row.owner)+' · '+num(row.qty)+' '+row.uom+' · '+requestLabels[requestState(row)],
     (row.request_type==='loan'?'Mượn':'Nhận')+' · '+(row.transferred?'Đã transfer':'Chưa transfer'),
@@ -1555,12 +1559,13 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
   $('quantity-unit').textContent=row.uom||'—';
   $('quantity-on-hand').hidden=isEdit;
   $('quantity-stock').textContent=isEdit?'':num(stockLimit(row))+(row.held_qty>0?' (đang giữ '+num(row.held_qty)+')':'');
-  $('request-type').querySelector('[value='+(isEdit&&row.request_type==='loan'?'loan':'receive')+']').checked=true;
+  $('request-type').querySelector('[value='+((isEdit||copyOf)&&row.request_type==='loan'?'loan':'receive')+']').checked=true;
   $('request-uom').textContent=row.uom||'';
-  $('request-note').value=isEdit?row.note||'':'';
-  $('request-due').value=isEdit?row.due_date||'':dayVN(7);
+  $('request-note').value=isEdit||copyOf?row.note||'':'';
+  $('request-due').value=isEdit?row.due_date||'':copyOf?loanDue(row):dayVN(7);
   editing.editable=editable;updateDueField();
-  $('request-qty').value=isEdit?row.qty:1;$('quantity-error').textContent='';
+  $('request-qty').value=isEdit||copyOf?row.qty:1;$('quantity-error').textContent='';
+  if(copyOf)$('quantity-title').textContent='Tạo lại từ yêu cầu #'+copyOf;
   if(managed){
     $('quantity-title').textContent=(operation==='edit'?'Sửa yêu cầu':labels[operation])+' #'+row.id;
     $('quantity-save').textContent=labels[operation];
@@ -1572,6 +1577,12 @@ function quantityDialog(row,isEdit,operation=isEdit?'edit':'create'){
 }
 const requestType=()=>$('request-type').querySelector('input:checked').value;
 const stockLimit=row=>Number(row.available_qty??row.bin_qty??row.qty);
+// The same loan length as the old request, counted from today.
+function loanDue(row){
+  if(row.request_type!=='loan'||!row.due_date)return '';
+  const created=new Date(Date.parse(row.created)+7*3600000).toISOString().slice(0,10);
+  return dayVN(Math.max(0,Math.round((Date.parse(row.due_date)-Date.parse(created))/86400000)));
+}
 function updateDueField(){
   $('due-field').hidden=!editing?.editable||requestType()!=='loan';
   for(const button of $('due-field').querySelectorAll('[data-due]'))
@@ -1601,10 +1612,10 @@ $('quantity-form').onsubmit=async e=>{
   e.preventDefault();
   const draft=editing,button=$('quantity-save'),dialog=$('quantity-dialog');
   if(!draft||button.disabled||!dialog.open)return;
-  const {row,isEdit,operation,clientId}=draft;
+  const {row,isEdit,operation,clientId,copyOf}=draft;
   const reason=draft.needsReason?$('delete-reason').value.trim():undefined;
   if(reason==='')return message('quantity-error','Vui lòng nhập lý do.');
-  if(!isEdit&&(stockScroller.hasAttribute('aria-busy')||!rows.includes(row)))
+  if(!isEdit&&!copyOf&&(stockScroller.hasAttribute('aria-busy')||!rows.includes(row)))
     return message('quantity-error','Kết quả đã thay đổi. Hãy chọn lại vật tư.');
   const qty=$('request-qty').valueAsNumber;
   if(!(qty>0))return message('quantity-error','Số lượng phải lớn hơn 0.');
@@ -1617,6 +1628,8 @@ $('quantity-form').onsubmit=async e=>{
     if(editing!==draft)return;
     dialog.close();
     if(tabId==='requests'||tabId==='inbox')refreshRequests(tabId);
+    if(copyOf)message(tabId==='inbox'?'request-action-message':'history-message',
+      (result.replayed?'Đã ghi nhận trước đó':'Đã tạo yêu cầu mới')+(result.id?' #'+result.id:'')+' từ #'+copyOf,true);
     else if(tabId==='st')message('stock-msg',(result.replayed?'Đã ghi nhận trước đó':'Đã gửi yêu cầu vật tư')+
       (result.id?' #'+result.id:'')+' · SAP '+row.material,true);
   }catch(err){
@@ -1662,6 +1675,37 @@ for(const [tab,prefix] of [['inbox','rq-'],['requests','history-']])$(prefix+'cl
   for(const key of requestFilterKeys)$(prefix+key).value='';
   requestPages[tab]=1;refreshRequests(tab);
 };
+const requestMenu=$('request-menu');
+let menuLine=null;
+function closeRequestMenu(){requestMenu.hidden=true;menuLine=null;}
+function showRequestMenu(row,x,y){
+  closeRequestMenu();
+  menuLine=row;
+  $('request-menu-title').textContent='#'+row.id+' · '+row.material+' · '+num(row.qty)+' '+row.uom;
+  requestMenu.hidden=false;
+  requestMenu.style.left=Math.max(8,Math.min(x,innerWidth-requestMenu.offsetWidth-8))+'px';
+  requestMenu.style.top=Math.max(8,Math.min(y,innerHeight-requestMenu.offsetHeight-8))+'px';
+  requestMenu.querySelector('button').focus({preventScroll:true});
+}
+// A new request with the old one's material, Bin, type and note. Only the quantity can change.
+async function copyRequest(row){
+  const user=me;
+  try{
+    const data=await api('/api/stock?'+new URLSearchParams({sap:row.material,exact:'1',bin:row.bin,size:'200'}));
+    if(me!==user||$('quantity-dialog').open)return;
+    const found=data.rows.find(s=>s.material===row.material&&s.bin===row.bin&&(s.uom||'')===(row.uom||''));
+    if(!found)return alert('Mã '+row.material+' tại Bin '+row.bin+' không còn trong tồn kho hoặc ngoài phạm vi của bạn.');
+    quantityDialog({...row,available_qty:found.available_qty??found.qty,held_qty:found.held_qty},false,'create',row.id);
+  }catch(err){if(me===user)alert(err.message);}
+}
+requestMenu.querySelector('button').onclick=()=>{
+  const row=menuLine;closeRequestMenu();
+  if(row)copyRequest(row);
+};
+requestMenu.onkeydown=e=>{if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();closeRequestMenu();}};
+document.addEventListener('pointerdown',e=>{if(!requestMenu.contains(e.target))closeRequestMenu();});
+document.addEventListener('scroll',closeRequestMenu,true);
+window.addEventListener('resize',closeRequestMenu);
 function requestState(row){
   return row.deleted_by?'deleted':row.cancelled_by?'cancelled':row.returned_by?'returned':row.confirmed_by?(row.request_type==='loan'?'loaned':'confirmed'):'pending';
 }
@@ -1797,6 +1841,12 @@ async function refreshRequests(tab){
     container.onclick=e=>{
       const button=e.target.closest('button[data-op]');if(!button)return;
       runRequestAction(button.dataset.op,findRow(button),button,tab,user);
+    };
+    container.oncontextmenu=e=>{
+      const tr=e.target.closest('tr[data-id]');
+      // Keep the browser menu for selected text and form controls.
+      if(!tr||!user.material_requests||String(getSelection()).trim()||e.target.closest('input,select,textarea,a'))return;
+      e.preventDefault();showRequestMenu(findRow(tr),e.clientX,e.clientY);
     };
     container.onchange=e=>{
       const select=e.target.closest('select[data-transfer]');if(!select)return;

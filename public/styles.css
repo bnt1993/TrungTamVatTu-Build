@@ -893,9 +893,15 @@ input,select,textarea{border-color:var(--field)}
 #item-specs{display:grid;grid-template-columns:1fr 1fr;gap:10px 20px}
 #item-specs div{min-width:0}
 #item-specs dd{margin:0;font-weight:600}
-.inspector-actions{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 20px 16px}
+.inspector-actions{flex:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;padding:4px 20px 16px}
+/* Two rows in every case: an out-of-stock item shares the first row with its reminder. */
 .inspector-actions .primary{grid-column:1/-1}
-.inspector-actions button{padding-inline:6px}
+.inspector-actions .primary:has(+#item-watch:not([hidden])),#item-watch{grid-column:span 3}
+.inspector-actions button{grid-column:span 2;padding-inline:4px;white-space:nowrap}
+#item-star{gap:4px}
+#item-star::before{content:"☆"}
+#item-star[aria-pressed=true]{border-color:var(--accent);background:var(--accent-bg);color:var(--accent)}
+#item-star[aria-pressed=true]::before{content:"★";color:#d98200}
 #item-cart[hidden]~#item-history{grid-column:1/-1}
 #photo-view{width:96vw;max-width:none;max-height:96dvh;padding:10px}
 #photo-view .actions{justify-content:center;gap:5px}

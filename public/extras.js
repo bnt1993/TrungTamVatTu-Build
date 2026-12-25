@@ -88,8 +88,8 @@ function warehouseExtras(){
   const canWatch=row=>has(row.material,'watch')||!(row.qty>0);
   function drawItemMarks(){
     if(!currentItem)return;
-    $('item-star').textContent=starLabel(currentItem);$('item-star').setAttribute('aria-pressed',String(has(currentItem.material,'star')));
-    $('item-watch').textContent=watchLabel(currentItem);$('item-watch').hidden=!canWatch(currentItem);
+    $('item-star').title=starLabel(currentItem);$('item-star').setAttribute('aria-pressed',String(has(currentItem.material,'star')));
+    $('item-watch').title=watchLabel(currentItem);$('item-watch').textContent=has(currentItem.material,'watch')?'Bỏ báo có hàng':'Báo khi có hàng';$('item-watch').hidden=!canWatch(currentItem);
   }
   async function mark(material,kind,on){
     const user=me;

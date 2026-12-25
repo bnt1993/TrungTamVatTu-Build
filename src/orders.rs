@@ -56,7 +56,8 @@ pub fn create(
             ));
         }
         let saved = cart_rows(db, n(&prior, "cart_id"))?;
-        let active = saved.iter().filter(|r| r["deleted_by"].is_null()).count();
+        // Lines added by a partial issue were not part of the cart.
+        let active = saved.iter().filter(|r| r["deleted_by"].is_null() && r["split_from"].is_null()).count();
         if active != lines.len() {
             return Err(Error::new(409, format!(
                 "Phiếu G{} đã gửi trước đó, {} / {} dòng đã bị xóa. Hãy kiểm tra lịch sử trước khi lập giỏ mới.",
@@ -171,7 +172,7 @@ pub fn slip(db: &Connection, user: &Value, key: &str) -> Result<Value> {
         })
         .collect();
     Ok(
-        json!({"number":number,"cart":cart,"rows":list,"partial":partial,"approve":can_confirm && cart>0,"qr":pixels}),
+        json!({"number":number,"cart":cart,"rows":list,"partial":partial,"approve":can_confirm,"qr":pixels}),
     )
 }
 

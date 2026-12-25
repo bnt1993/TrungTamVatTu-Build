@@ -46,6 +46,8 @@ pub fn init(path:&Path)->Result<()>{
         ("material_requests","delete_reason","TEXT"),
         ("material_requests","cart_id","INTEGER"),
         ("material_requests","due_date","TEXT"),
+        ("material_requests","asked_qty","REAL"),
+        ("material_requests","split_from","INTEGER"),
         ("material_requests","revision","INTEGER NOT NULL DEFAULT 1"),
         ("material_requests","search_text","TEXT"),("material_requests","owner_label","TEXT"),
         ("users","view_prices","INTEGER NOT NULL DEFAULT 0"),

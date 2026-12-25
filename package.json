@@ -6,7 +6,7 @@
   "scripts": {
     "start": "cargo run --release --locked -- --desktop",
     "test": "cargo build --release --locked && node --test test/api.test.js",
-    "check": "node --check public/app.js && node --check public/operations.js && node --check public/login-3d.js && node --check public/push-sw.js && node --check test/api.test.js"
+    "check": "node --check public/app.js && node --check public/operations.js && node --check public/extras.js && node --check public/login-3d.js && node --check public/push-sw.js && node --check test/api.test.js"
   },
   "engines": {
     "node": "22.x"

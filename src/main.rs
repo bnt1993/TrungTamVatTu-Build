@@ -1,6 +1,7 @@
 mod admin_log;
 mod auto_import;
 mod planning;
+mod extras;
 mod orders;
 mod lan;
 mod scan;
@@ -199,7 +200,25 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
     let scope=text(&u,"scope");let role=text(&u,"role");
     let prices=role=="admin"||n(&u,"view_prices")==1;
     let guard=|roles:&[&str]|if roles.contains(&role.as_str()){Ok(())}else{Err(Error::new(403,"Tài khoản không đủ quyền"))};
+    // The star filter always uses the signed-in account.
+    let starred;
+    let qv=if stock_route(path) && (qv.contains_key("starred")||qv.contains_key("starred_by")){
+        let mut own=qv.clone();
+        own.remove("starred_by");
+        if q(qv,"starred")=="1"{own.insert("starred_by".into(),text(&u,"id"));}
+        starred=own;&starred
+    }else{qv};
     match path{
+        "/api/notices"=>reply(extras::notices(db,&u)?),
+        "/api/marks"=>reply(extras::marks(db,&u)?),
+        "/api/templates"=>reply(extras::templates(db,&u)?),
+        "/api/report"|"/api/report.xlsx"=>{
+            guard(&["admin","keeper"])?;
+            let export=path.ends_with(".xlsx");
+            let report=extras::report(db,q(qv,"month"),&scope,prices,if export{10_000}else{20})?;
+            if !export{return reply(report)}
+            download(&format!("bao-cao-{}.xlsx",text(&report,"month")),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",extras::report_book(&report)?)
+        },
         "/api/me"=>{let mut user=u; user["server_version"]=json!(env!("CARGO_PKG_VERSION")); user["material_requests"]=json!(true);user["password_requests"]=json!(true); reply(user)},
         "/api/requests/slip"=>reply(orders::slip(db,&u,q(qv,"id"))?),
         "/api/online"=>{guard(&["admin"])?;require_global(&u)?;reply(orders::online(db)?)},
@@ -277,9 +296,9 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
                     r["returned_by"].clone(),r["returned_at"].clone(),
                     json!(if n(r,"transferred")==1{"Đã transfer"}else{"Chưa transfer"}),
                     r["transfer_changed_by"].clone(),r["transfer_changed_at"].clone(),r["transfer_verified_by"].clone(),r["transfer_verified_at"].clone(),
-                    r["delete_reason"].clone(),r["deleted_by"].clone(),r["deleted_at"].clone(),r["due_date"].clone(),
+                    r["delete_reason"].clone(),r["deleted_by"].clone(),r["deleted_at"].clone(),r["due_date"].clone(),r["asked_qty"].clone(),
                 ]).collect::<Vec<_>>();
-                let mut headers=vec!["Ca","ID","Ngày tạo (UTC)","Người yêu cầu","Mã SAP","Bin","Số lượng","ĐVT","Trạng thái","Loại yêu cầu","Ghi chú","Người nhận trả","Hoàn trả (UTC)","Transfer","Người cập nhật transfer","Cập nhật transfer (UTC)","Xác nhận transfer bởi","Ngày xác nhận transfer (UTC)","Lý do xóa","Người xóa","Ngày xóa (UTC)","Hạn trả"];
+                let mut headers=vec!["Ca","ID","Ngày tạo (UTC)","Người yêu cầu","Mã SAP","Bin","Số lượng","ĐVT","Trạng thái","Loại yêu cầu","Ghi chú","Người nhận trả","Hoàn trả (UTC)","Transfer","Người cập nhật transfer","Cập nhật transfer (UTC)","Xác nhận transfer bởi","Ngày xác nhận transfer (UTC)","Lý do xóa","Người xóa","Ngày xóa (UTC)","Hạn trả","Số lượng xin ban đầu"];
                 if managed {
                     headers.insert(5,"Tên vật tư");
                     for (line,r) in values.iter_mut().zip(&list){line.insert(5,r["descr"].clone());}
@@ -383,7 +402,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
     }
     // A 3.7.3 transfer could be verified while still awaiting approval.
     let finish_pending = !confirmed && action==Some("confirm");
-    let self_approval = keeper && action==Some("confirm") && !before.is_null() && text(&before,"owner")==owner;
+    let self_approval = keeper && matches!(action,Some("confirm"|"confirm_part")) && !before.is_null() && text(&before,"owner")==owner;
     if keeper && verified && !finish_pending && action!=Some("delete") && in_scope(&text(&before,"bin"),&scope){
         return Err(Error::new(409,"Kho đã xác nhận transfer. Chỉ có thể xóa kèm lý do."))
     }
@@ -492,7 +511,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
                     rusqlite::params![enabled,owner,now(),id])?
             }
         },
-        Some(action @ ("confirm"|"cancel"|"return"|"verify_transfer"))=>{
+        Some(action @ ("confirm"|"confirm_part"|"cancel"|"return"|"verify_transfer"))=>{
             if text(user,"role")!="keeper"{return Err(Error::new(403,"Chỉ thủ kho được xử lý yêu cầu."))}
             let row=one(tx,"SELECT bin FROM material_requests WHERE id=?",&[json!(id)])?;
             if row.is_null() || !in_scope(&text(&row,"bin"),&scope){return Err(Error::new(404,"Không tìm thấy yêu cầu."))}
@@ -506,8 +525,15 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
                         "error":"Bạn đang duyệt phiếu của chính mình. Nhập lý do từ 1 đến 500 ký tự.","self_approval":true
                     })))?;
             }
+            if action=="confirm_part"{
+                if confirmed || !before["cancelled_by"].is_null(){return Err(Error::new(409,"Yêu cầu đã được xử lý. Hãy tải lại."))}
+                if n(&before,"transferred")==1{return Err(Error::new(409,"Hãy hoàn tác transfer trước khi cấp một phần."))}
+                if quantity()?>=before["qty"].as_f64().unwrap_or(0.){return Err(Error::bad("Số lượng cấp phải nhỏ hơn số lượng yêu cầu."))}
+                // Keep the first requested amount visible on the approved line.
+                tx.execute("UPDATE material_requests SET asked_qty=COALESCE(asked_qty,qty),qty=? WHERE id=?",rusqlite::params![quantity()?,id])?;
+            }
             let sql=match action{
-                "confirm"=>"UPDATE material_requests SET confirmed_by=?,confirmed_at=? WHERE id=? AND cancelled_by IS NULL",
+                "confirm"|"confirm_part"=>"UPDATE material_requests SET confirmed_by=?,confirmed_at=? WHERE id=? AND cancelled_by IS NULL",
                 "cancel"=>"UPDATE material_requests SET cancelled_by=?,cancelled_at=? WHERE id=? AND cancelled_by IS NULL",
                 "return"=>"UPDATE material_requests SET returned_by=?,returned_at=? WHERE id=? AND request_type='loan' AND confirmed_by IS NOT NULL AND cancelled_by IS NULL AND returned_by IS NULL",
                 "verify_transfer"=>"UPDATE material_requests SET transfer_verified_by=?,transfer_verified_at=? WHERE id=? AND cancelled_by IS NULL AND transferred=1 AND transfer_verified_by IS NULL AND owner<>?1",
@@ -532,6 +558,7 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
     let bin=text(row,"bin");
     if before.is_null()&&s.push.is_some(){push::enqueue(tx,key,&bin)?;}
     let label=match action{
+        Some("confirm_part")=>"Cấp một phần",
         Some("create")=>"Tạo",Some("edit")=>"Sửa",Some("delete")=>"Xóa",Some("cancel")=>"Hủy",
         Some("confirm") if self_approval=>"Tự xác nhận",Some("confirm") if confirmed=>"Xác nhận lại",Some("confirm")=>"Xác nhận",Some("return")=>"Hoàn trả",Some("transfer_on")=>"Đã transfer",Some("verify_transfer")=>"Xác nhận transfer",Some("receive_loan")=>"Nhận luôn",_=>"Chưa transfer"
     };
@@ -539,8 +566,24 @@ fn apply_line(tx:&Connection,user:&Value,s:&AppState,body:&Value,events:&mut Vec
     tx.execute("INSERT INTO request_events(request_id,actor,operation,at,previous,current,reason) VALUES(?,?,?,?,?,?,?)",
         rusqlite::params![key,owner,label,now(),detail(&before),detail(&after),reason])?;
     audit(tx,&owner,&format!("{label} yêu cầu"),&format!("#{key} · {} · {bin} · {} → {} {}",text(row,"material"),text(&before,"qty"),text(&after,"qty"),text(row,"uom")))?;
+    if !after.is_null() && !before.is_null() && text(&after,"owner")!=owner{
+        extras::tell_owner(tx,&before,&after,action.unwrap_or(""),reason)?;
+    }
+    let mut rest=Value::Null;
+    if action==Some("confirm_part"){
+        // The missing amount waits as its own line on the same slip.
+        let missing=planning::free(before["qty"].as_f64().unwrap_or(0.),after["qty"].as_f64().unwrap_or(0.));
+        tx.execute("INSERT INTO material_requests(owner,owner_label,material,bin,uom,qty,created,request_type,note,due_date,descr,cart_id,split_from)
+            SELECT owner,owner_label,material,bin,uom,?,?,request_type,note,due_date,descr,cart_id,id FROM material_requests WHERE id=?",
+            rusqlite::params![missing,now(),id])?;
+        let line=snapshot(tx.last_insert_rowid())?;
+        index_request(tx,&line)?;
+        tx.execute("INSERT INTO request_events(request_id,actor,operation,at,previous,current,reason) VALUES(?,?,'Tạo phần thiếu',?,NULL,?,'')",
+            rusqlite::params![n(&line,"id"),owner,now(),detail(&line)])?;
+        rest=line["id"].clone();
+    }
     events.push((bin,text(row,"owner")));
-    Ok(json!({"ok":true,"id":key}))
+    Ok(if rest.is_null(){json!({"ok":true,"id":key})}else{json!({"ok":true,"id":key,"rest":rest})})
 }
 fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Input)->Result<Response>{
     let mut db=data::connect(&s.db)?;
@@ -619,6 +662,9 @@ fn dispatch(s:&AppState,method:&Method,path:&str,qv:&Q,token:&str,ip:&str,i:Inpu
     }
     if method==Method::POST && matches!(path,"/api/presence"|"/api/online/end"){
         return reply(orders::presence(&mut db,token,path,&i.json)?)
+    }
+    if method==Method::POST && matches!(path,"/api/notices"|"/api/marks"|"/api/templates"){
+        return reply(extras::write(&mut db,token,path,&i.json)?)
     }
     if method==Method::POST&&path=="/api/password-request"{
         return reply(accounts::request_reset(&db,&s.reset_limiter,ip,&i.json)?)
@@ -795,6 +841,7 @@ macro_rules! asset {
 asset!(index,"../public/index.html","text/html; charset=utf-8");
 asset!(css,"../public/styles.css","text/css; charset=utf-8");
 asset!(operations,"../public/operations.js","application/javascript; charset=utf-8");
+asset!(extra_tools,"../public/extras.js","application/javascript; charset=utf-8");
 asset!(js,"../public/app.js","application/javascript; charset=utf-8");
 asset!(login_scene,"../public/login-3d.js","application/javascript; charset=utf-8");
 asset!(login_warehouse,"../public/login-warehouse.webp","image/webp");
@@ -873,7 +920,7 @@ async fn main()->std::result::Result<(),Box<dyn std::error::Error>>{
     let (shutdown,signal)=tokio::sync::watch::channel(false);
     let s=AppState{shutdown:signal,reset_limiter:Arc::new(accounts::Limiter::new().map_err(|e|format!("{e:?}"))?),changes:tokio::sync::broadcast::channel(128).0,push:push.clone(),db:db.clone(),secure,origin,trust_proxy,limiter:Arc::new(accounts::Limiter::new().map_err(|e|format!("{:?}",e))?),uploads:Arc::new(Semaphore::new(2)),inputs:Arc::new(Semaphore::new(32)),slots:Arc::new(Semaphore::new(8))};
     let port=std::env::var("PORT").unwrap_or_else(|_|"3000".into()).parse::<u16>()?;
-    let routes: Router<AppState> = Router::new().route("/",get(index)).route("/index.html",get(index)).route("/styles.css",get(css)).route("/app.js",get(js)).route("/operations.js",get(operations))
+    let routes: Router<AppState> = Router::new().route("/",get(index)).route("/index.html",get(index)).route("/styles.css",get(css)).route("/app.js",get(js)).route("/operations.js",get(operations)).route("/extras.js",get(extra_tools))
         .route("/login-3d.js",get(login_scene))
         .route("/login-warehouse.webp",get(login_warehouse))
         .route("/fonts/be-vietnam-pro-400.woff",get(font_400))

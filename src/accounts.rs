@@ -133,6 +133,9 @@ pub fn remove(db:&mut Connection,u:&Value,token:&str,id:&str)->Result<Value>{
     tx.execute("DELETE FROM sessions WHERE uid=?",[id])?;
     tx.execute("DELETE FROM password_requests WHERE uid=?",[id])?;
     tx.execute("DELETE FROM stock_searches WHERE owner=?",[id])?;
+    tx.execute("DELETE FROM request_notices WHERE uid=?",[id])?;
+    tx.execute("DELETE FROM material_marks WHERE owner=?",[id])?;
+    tx.execute("DELETE FROM request_templates WHERE owner=?",[id])?;
     // Foreign key cascades also clear push subscriptions and queued deliveries.
     tx.execute("DELETE FROM users WHERE id=?",[id])?;
     audit(&tx,&actor,"Xóa tài khoản",id)?;

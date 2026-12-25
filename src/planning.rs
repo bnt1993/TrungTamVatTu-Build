@@ -20,6 +20,8 @@ pub fn initialize(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE INDEX IF NOT EXISTS ix_request_hold ON material_requests(material,bin,uom)
             WHERE deleted_by IS NULL AND cancelled_by IS NULL AND returned_by IS NULL;
+         CREATE INDEX IF NOT EXISTS ix_open_loans ON material_requests(due_date)
+            WHERE request_type='loan' AND returned_by IS NULL;
          CREATE INDEX IF NOT EXISTS ix_imports_at ON imports(at);",
     )?;
     db.execute("INSERT OR IGNORE INTO database_meta(key,value) VALUES('hold_since',?)", [now()])?;

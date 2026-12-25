@@ -2,7 +2,7 @@ use crate::{common::*,excel::*,data};
 use rusqlite::Connection;
 use serde_json::{json,Value};
 use std::{collections::{HashMap,HashSet},sync::{LazyLock,Mutex}};
-fn machine_access(scope:&str,outer:&str)->(String,Vec<Value>){if scope.is_empty(){return("1=1".into(),vec![])}let(s,a)=scope_sql(scope,"s");(format!("NOT EXISTS (SELECT 1 FROM stock s WHERE s.material={outer}.material AND NOT COALESCE({s},0))"),a)}
+pub fn machine_access(scope:&str,outer:&str)->(String,Vec<Value>){if scope.is_empty(){return("1=1".into(),vec![])}let(s,a)=scope_sql(scope,"s");(format!("NOT EXISTS (SELECT 1 FROM stock s WHERE s.material={outer}.material AND NOT COALESCE({s},0))"),a)}
 // One cell per line for text, preserving spaces, commas and literal wildcards.
 fn stock_terms(raw:&str,label:&str,limit:usize)->Result<Option<Value>>{
     let mut seen=HashSet::new();
@@ -28,6 +28,10 @@ pub fn stock_filter(qv:&Q,scope:&str)->Result<(String,Vec<Value>)>{
     if let Ok(d)=q(qv,"old").parse::<i64>(){if [90,180,365,730,1095].contains(&d){c.push("qty>0 AND gr<>'' AND gr<=?".into());a.push(json!(cutoff(d)));}}
     match q(qv,"qty"){"positive"=>c.push("qty>0".into()),"zero"=>c.push("qty=0".into()),"negative"=>c.push("qty<0".into()),_=>{}}
     let by_threshold="SELECT 1 FROM material_planning rp WHERE rp.key=stock.material AND rp.reorder_point IS NOT NULL";
+    if !q(qv,"starred_by").is_empty(){
+        c.push("stock.material IN (SELECT material FROM material_marks WHERE owner=? AND kind='star')".into());
+        a.push(json!(q(qv,"starred_by")));
+    }
     let threshold=q(qv,"reorder");
     match threshold{
         ""=>{},
@@ -102,6 +106,8 @@ fn stock_levels(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
         COUNT(CASE WHEN stock.qty<>0 AND stock.qty=p.reorder_point THEN 1 END) equal,\
         COUNT(CASE WHEN stock.qty<>0 AND stock.qty<p.reorder_point THEN 1 END) below \
         FROM stock {PLANNING_JOIN} {w}");
+    // Starring a material is not an import, so those counts are never kept.
+    if !q(qv,"starred_by").is_empty(){return one(db,&sql,&a)}
     cached_counts(db,&sql,&a)
 }
 // Counting every row is the slowest part of opening the stock table, so keep
@@ -181,11 +187,16 @@ fn allowed(db:&Connection,material:&str,scope:&str)->Result<()>{
     if material.is_empty()||material.chars().count()>80{return Err(Error::bad("Nhập đúng một mã SAP (tối đa 80 ký tự)."))}
     if !scope.is_empty(){let(s,a)=scope_sql(scope,"s");let mut b=vec![json!(material)];b.extend(a);if one(db,&format!("SELECT 1 FROM stock s WHERE s.material=? AND {s} LIMIT 1"),&b)?.is_null(){return Err(Error::new(403,"Mã vật tư không nằm trong phạm vi được cấp."))}}Ok(())
 }
+// Movements of a storage location that lies entirely inside the account's Bins.
+pub fn history_scope(scope:&str)->(String,Vec<Value>){
+    if scope.is_empty(){return ("1=1".into(),vec![])}
+    let(s,mut a)=scope_sql(scope,"s");let(s2,b2)=scope_sql(scope,"s2");a.extend(b2);
+    (format!("h.plant<>'' AND h.sloc<>'' AND EXISTS (SELECT 1 FROM stock s WHERE s.material=h.material AND s.plant=h.plant AND s.sloc=h.sloc AND {s}) \
+        AND NOT EXISTS (SELECT 1 FROM stock s2 WHERE s2.material=h.material AND s2.plant=h.plant AND s2.sloc=h.sloc AND NOT COALESCE({s2},0))"),a)
+}
 fn history_filter(scope:&str,material:&str,qv:&Q,movement:bool)->Result<(String,Vec<Value>)>{
-    let mut c=vec!["h.material=?".to_owned()];let mut a=vec![json!(material)];
-    if !scope.is_empty(){let(s,b)=scope_sql(scope,"s");let(s2,b2)=scope_sql(scope,"s2");
-        c.push(format!("h.plant<>'' AND h.sloc<>'' AND EXISTS (SELECT 1 FROM stock s WHERE s.material=h.material AND s.plant=h.plant AND s.sloc=h.sloc AND {s})"));
-        c.push(format!("NOT EXISTS (SELECT 1 FROM stock s2 WHERE s2.material=h.material AND s2.plant=h.plant AND s2.sloc=h.sloc AND NOT COALESCE({s2},0))"));a.extend(b);a.extend(b2);}
+    let(visible,b)=history_scope(scope);
+    let mut c=vec!["h.material=?".to_owned(),visible];let mut a=vec![json!(material)];a.extend(b);
     let from=q(qv,"from").trim();let to=q(qv,"to").trim();for (v,op)in [(from,">="),(to,"<=")]{if !v.is_empty(){if !date_param(v){return Err(Error::bad("Ngày hạch toán không hợp lệ."))}c.push(format!("h.posting{op}?"));a.push(json!(v))}}
     if !from.is_empty()&&!to.is_empty()&&from>to{return Err(Error::bad("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc."))}
     if movement{match q(qv,"movement"){m@("101"|"201")=>{c.push("h.movement=?".into());a.push(json!(m));},"other"=>c.push("h.movement NOT IN ('101','201')".into()),""=>{},_=>return Err(Error::bad("Loại giao dịch không hợp lệ."))}}

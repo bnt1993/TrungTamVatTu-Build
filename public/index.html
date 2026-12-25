@@ -176,9 +176,14 @@
   <div class="actions" id="lx02-actions"><button type="button" class="primary" id="lx02-update">Cập nhật</button><button type="button" id="lx02-later">Để sau</button></div>
 </aside>
 <div id="copy-status" role="status" aria-live="polite"></div>
-<div id="request-menu" class="row-menu" hidden>
+<div id="request-menu" class="row-menu" role="menu" aria-labelledby="request-menu-title" hidden>
   <div id="request-menu-title"></div>
-  <div role="menu" aria-labelledby="request-menu-title"><button type="button" role="menuitem" data-action="copy-request"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h10a1 1 0 0 1 1 1v1M14.5 11v7M11 14.5h7"/></svg>Tạo yêu cầu mới từ phiếu này</button></div>
+  <button type="button" role="menuitem" tabindex="-1" data-action="copy-request"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h10a1 1 0 0 1 1 1v1M14.5 11v7M11 14.5h7"/></svg><span>Tạo yêu cầu mới từ phiếu này</span></button>
+  <button type="button" role="menuitem" tabindex="-1" data-action="copy-slip"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H6a1 1 0 0 0-1 1v14h14V6a1 1 0 0 0-1-1h-3"/><rect x="9" y="3" width="6" height="4" rx="1.5"/><path d="M9 12h6m-6 4h6"/></svg><span>Tạo lại cả phiếu</span></button>
+  <button type="button" role="menuitem" tabindex="-1" data-action="slip"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6M7 18H4v-8h16v8h-3M7 14h10v7H7z"/></svg><span>Xem và in phiếu</span></button>
+  <button type="button" role="menuitem" tabindex="-1" data-action="copy-sap"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h10a1 1 0 0 1 1 1v1"/></svg><span>Sao chép mã SAP</span></button>
+  <button type="button" role="menuitem" tabindex="-1" data-action="usage"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 7 M3 5v6h6 M12 7v5l3 2"/></svg><span>Lịch sử sử dụng</span></button>
+  <div id="request-menu-actions" role="group" aria-label="Thao tác với phiếu"></div>
 </div>
 <div id="material-menu" hidden>
   <div class="material-menu-heading"><span class="material-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z M4 7.5l8 4.5 8-4.5 M12 12v9 M8 5.3l8 4.5"/></svg></span>
@@ -516,6 +521,13 @@
   <label for="cart-note">Ghi chú chung</label><textarea id="cart-note" rows="2" maxlength="500"></textarea>
   <p id="cart-summary" role="status"></p><p class="message" id="cart-error" role="alert"></p>
   <div class="dialog-actions"><button data-close="cart-dialog">Tiếp tục chọn</button><button id="cart-send" class="primary">Gửi cả giỏ</button></div>
+</dialog>
+<dialog id="copy-dialog" class="ops-dialog" aria-labelledby="copy-title">
+  <div class="dialog-header"><h2 id="copy-title"></h2><button type="button" class="icon-btn" data-close="copy-dialog" aria-label="Đóng"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18"/></svg></button></div>
+  <p class="muted">Chỉ sửa được số lượng. Nhập 0 để bỏ qua một dòng.</p>
+  <div id="copy-lines"></div>
+  <p id="copy-note"></p><p id="copy-summary" role="status"></p><p class="message" id="copy-error" role="alert"></p>
+  <div class="dialog-actions"><button type="button" data-close="copy-dialog">Đóng</button><button type="button" id="copy-send" class="primary">Gửi yêu cầu</button></div>
 </dialog>
 <dialog id="slip-dialog" class="ops-dialog" aria-labelledby="slip-title">
   <div class="dialog-header"><h2 id="slip-title">Phiếu cấp phát</h2><button type="button" class="icon-btn" data-close="slip-dialog" aria-label="Đóng"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18"/></svg></button></div>

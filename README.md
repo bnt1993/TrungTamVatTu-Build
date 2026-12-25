@@ -7,7 +7,7 @@
 - **Một bộ chuẩn cho mọi trang:** 6 cỡ chữ, 3 độ đậm, nút cao 40 px, nút trong bảng cao 32 px, trên điện thoại cao 48 px.
 - **Trang Yêu cầu** có bộ lọc trong một hàng, nút Xóa lọc và cột Thao tác luôn nằm trong tầm nhìn.
 - Nút chuyển trang và nút Xóa lọc dùng chung một kiểu và một vị trí trên các trang.
-- Ở trang **Yêu cầu** và **Lịch sử yêu cầu**, nhấp chuột phải vào một dòng rồi chọn **Tạo yêu cầu mới từ phiếu này**. Phiếu mới giữ nguyên mã SAP, Bin, loại và ghi chú, chỉ sửa được số lượng. Phiếu mượn giữ nguyên số ngày mượn, tính từ hôm nay.
+- Ở trang **Yêu cầu** và **Lịch sử yêu cầu**, nhấp chuột phải vào một dòng rồi chọn **Tạo yêu cầu mới từ phiếu này**. Phiếu mới giữ nguyên mã SAP, Bin, loại và ghi chú, chỉ sửa được số lượng. Phiếu mượn giữ nguyên số ngày mượn, tính từ hôm nay. Với phiếu gửi từ giỏ, chọn **Tạo lại cả phiếu G…** để tạo lại mọi dòng; nhập 0 để bỏ một dòng. Menu còn có xem và in phiếu, sao chép mã SAP, lịch sử sử dụng và các thao tác mà dòng đó cho phép.
 
 ## Thay đổi trong V4.0.0
 

@@ -1678,33 +1678,73 @@ for(const [tab,prefix] of [['inbox','rq-'],['requests','history-']])$(prefix+'cl
 const requestMenu=$('request-menu');
 let menuLine=null;
 function closeRequestMenu(){requestMenu.hidden=true;menuLine=null;}
-function showRequestMenu(row,x,y){
+function showRequestMenu(row,tr,x,y){
   closeRequestMenu();
-  menuLine=row;
+  menuLine={row,list:tr.closest('#mine-list,#keeper-list')};
   $('request-menu-title').textContent='#'+row.id+' · '+row.material+' · '+num(row.qty)+' '+row.uom;
+  const item=name=>requestMenu.querySelector('[data-action='+name+']');
+  item('copy-slip').hidden=!row.cart_id||!ops.enabled();
+  item('copy-slip').lastElementChild.textContent='Tạo lại cả phiếu G'+row.cart_id;
+  item('slip').hidden=!ops.enabled();
+  // The same actions, with the same limits, as the buttons already on this line.
+  const buttons=Array.from(tr.querySelectorAll('button[data-op]:enabled'));
+  const select=tr.querySelector('select[data-transfer]');
+  const box=$('request-menu-actions');
+  box.innerHTML=buttons.map(b=>requestActionButton(b.dataset.op,esc(b.textContent.trim()),false)).join('')+
+    (select?requestActionButton('transfer',select.dataset.value==='done'?'Đổi thành chưa transfer':'Đánh dấu đã transfer',false):'');
+  for(const button of box.children){button.setAttribute('role','menuitem');button.tabIndex=-1;button.classList.remove('compact');}
+  box.hidden=!box.children.length;
   requestMenu.hidden=false;
   requestMenu.style.left=Math.max(8,Math.min(x,innerWidth-requestMenu.offsetWidth-8))+'px';
   requestMenu.style.top=Math.max(8,Math.min(y,innerHeight-requestMenu.offsetHeight-8))+'px';
   requestMenu.querySelector('button').focus({preventScroll:true});
 }
+// Current stock of each line, in order. A missing line gives undefined.
+async function stockFor(lines){
+  const found=[];
+  for(let page=1,pages=1;page<=pages;page++){
+    const d=await send('/api/stock',{sap:Array.from(new Set(lines.map(r=>r.material))).join(' '),exact:'1',size:'200',page:String(page)});
+    found.push(...d.rows);pages=d.pages;
+  }
+  return lines.map(r=>found.find(s=>s.material===r.material&&s.bin===r.bin&&(s.uom||'')===(r.uom||'')));
+}
 // A new request with the old one's material, Bin, type and note. Only the quantity can change.
 async function copyRequest(row){
   const user=me;
   try{
-    const data=await api('/api/stock?'+new URLSearchParams({sap:row.material,exact:'1',bin:row.bin,size:'200'}));
-    if(me!==user||$('quantity-dialog').open)return;
-    const found=data.rows.find(s=>s.material===row.material&&s.bin===row.bin&&(s.uom||'')===(row.uom||''));
+    const [found]=await stockFor([row]);
+    if(me!==user||document.querySelector('dialog[open]'))return;
     if(!found)return alert('Mã '+row.material+' tại Bin '+row.bin+' không còn trong tồn kho hoặc ngoài phạm vi của bạn.');
     quantityDialog({...row,available_qty:found.available_qty??found.qty,held_qty:found.held_qty},false,'create',row.id);
   }catch(err){if(me===user)alert(err.message);}
 }
-requestMenu.querySelector('button').onclick=()=>{
-  const row=menuLine;closeRequestMenu();
-  if(row)copyRequest(row);
+requestMenu.onclick=e=>{
+  const button=e.target.closest('button');
+  if(!button||!menuLine)return;
+  const {row,list}=menuLine,{action,op}=button.dataset;
+  closeRequestMenu();
+  if(action==='copy-request')return copyRequest(row);
+  if(action==='copy-slip')return ops.copySlip('G'+row.cart_id);
+  if(action==='slip')return ops.openSlip(row.cart_id?'G'+row.cart_id:String(row.id));
+  if(action==='copy-sap')return copy(row.material,true);
+  if(action==='usage')return showUsage(row.material);
+  // The list may have been refreshed while the menu was open, so use the line as it is now.
+  const tr=list.querySelector('tr[data-id="'+row.id+'"]');
+  if(op==='transfer'){
+    const select=tr?.querySelector('select[data-transfer]');
+    if(!select)return;
+    select.value=select.dataset.value==='done'?'pending':'done';
+    select.dispatchEvent(new Event('change',{bubbles:true}));
+  }else tr?.querySelector('button[data-op='+op+']:enabled')?.click();
 };
-requestMenu.onkeydown=e=>{if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();closeRequestMenu();}};
+requestMenu.onkeydown=e=>{
+  if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();closeRequestMenu();return;}
+  const items=Array.from(requestMenu.querySelectorAll('button')).filter(b=>b.offsetParent),index=items.indexOf(document.activeElement);
+  const next={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1}[e.key];
+  if(next!==undefined){e.preventDefault();items[next].focus({preventScroll:true});}
+};
 document.addEventListener('pointerdown',e=>{if(!requestMenu.contains(e.target))closeRequestMenu();});
-document.addEventListener('scroll',closeRequestMenu,true);
+document.addEventListener('scroll',e=>{if(!requestMenu.contains(e.target))closeRequestMenu();},true);
 window.addEventListener('resize',closeRequestMenu);
 function requestState(row){
   return row.deleted_by?'deleted':row.cancelled_by?'cancelled':row.returned_by?'returned':row.confirmed_by?(row.request_type==='loan'?'loaned':'confirmed'):'pending';
@@ -1846,7 +1886,7 @@ async function refreshRequests(tab){
       const tr=e.target.closest('tr[data-id]');
       // Keep the browser menu for selected text and form controls.
       if(!tr||!user.material_requests||String(getSelection()).trim()||e.target.closest('input,select,textarea,a'))return;
-      e.preventDefault();showRequestMenu(findRow(tr),e.clientX,e.clientY);
+      e.preventDefault();showRequestMenu(findRow(tr),tr,e.clientX,e.clientY);
     };
     container.onchange=e=>{
       const select=e.target.closest('select[data-transfer]');if(!select)return;

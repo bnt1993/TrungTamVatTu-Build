@@ -1250,8 +1250,8 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     status(await post(owner,url,{action:'delete',id:saved.id}),200);
     status(await visitor.request(url),401);
     status(await other.request('/api/report'),403);
-    for(const bad of ['period=year','period=week&day=2026-02-30','hall=9'])status(await keeper.request('/api/report?'+bad),400);
-    const report=status(await admin.request('/api/report?period=week&day=2026-01-01&hall=8000'),200);
+    for(const bad of ['period=year','period=week&day=2026-02-30'])status(await keeper.request('/api/report?'+bad),400);
+    const report=status(await admin.request('/api/report?period=week&day=2026-01-01'),200);
     assert.deepEqual([report.from,report.to,report.received],['2025-12-29','2026-01-04',[]]);
     const now=status(await admin.request('/api/report?period=month'),200);
     assert.ok(now.received.some(r=>r.times>0));

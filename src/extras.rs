@@ -170,7 +170,7 @@ fn template(db: &Connection, user: &Value, body: &Value) -> Result<Value> {
 }
 
 // What was handed over in one week (Monday to Sunday) or month, and who returned late.
-pub fn report(db: &Connection, period: &str, day: &str, hall: &str, scope: &str, limit: i64) -> Result<Value> {
+pub fn report(db: &Connection, period: &str, day: &str, scope: &str, limit: i64) -> Result<Value> {
     use chrono::{Datelike, Duration, Months, NaiveDate};
     let bad = || Error::bad("Kỳ báo cáo không hợp lệ.");
     let today = (chrono::Utc::now() + Duration::hours(7)).date_naive();
@@ -186,16 +186,10 @@ pub fn report(db: &Connection, period: &str, day: &str, hall: &str, scope: &str,
         }
         _ => return Err(bad()),
     };
-    // Each hall is one SAP storage location; the warehouse has a single plant.
-    if !matches!(hall, "" | "8000" | "8001") {
-        return Err(Error::bad("Hall không hợp lệ."));
-    }
     let (visible, bins) = scope_sql(scope, "r");
-    let base = format!("FROM material_requests r WHERE r.confirmed_by IS NOT NULL AND r.cancelled_by IS NULL AND r.deleted_by IS NULL
-        AND {visible} AND (?='' OR EXISTS (SELECT 1 FROM stock s WHERE s.material=r.material AND s.bin=r.bin AND s.sloc=?))");
+    let base = format!("FROM material_requests r WHERE r.confirmed_by IS NOT NULL AND r.cancelled_by IS NULL AND r.deleted_by IS NULL AND {visible}");
     let with = |more: &[Value]| {
         let mut args = bins.clone();
-        args.extend([json!(hall), json!(hall)]);
         args.extend_from_slice(more);
         args
     };
@@ -213,7 +207,7 @@ pub fn report(db: &Connection, period: &str, day: &str, hall: &str, scope: &str,
         &with(&[json!(end.to_string()), json!(start.to_string()), json!(limit)]))?;
     let last = end.pred_opt().ok_or_else(bad)?;
     Ok(json!({"period":if period == "week" { "week" } else { "month" },"from":start.to_string(),"to":last.to_string(),
-        "hall":hall,"received":handed("receive")?,"borrowed":handed("loan")?,"late":late}))
+        "received":handed("receive")?,"borrowed":handed("loan")?,"late":late}))
 }
 
 pub fn report_book(report: &Value) -> Result<Vec<u8>> {
@@ -238,7 +232,6 @@ fn report_counts_handed_over_materials_and_late_loans() {
     crate::data::init(&path).unwrap();
     {
         let db = crate::data::connect(&path).unwrap();
-        db.execute_batch("INSERT INTO stock(material,plant,sloc,bin,qty,uom) VALUES('A','P','8000','01-A',5,'PC'),('B','8000','8001','02-A',5,'PC');").unwrap();
         let add = |owner: &str, material: &str, kind: &str, qty: f64, confirmed: Option<&str>, due: Option<&str>, back: Option<&str>, cancelled: Option<&str>| {
             db.execute("INSERT INTO material_requests(owner,owner_label,material,bin,uom,qty,created,request_type,confirmed_by,confirmed_at,due_date,returned_by,returned_at,cancelled_by)
                 VALUES(?1,?1,?2,CASE ?2 WHEN 'A' THEN '01-A' ELSE '02-A' END,'PC',?3,'2026-03-01',?4,CASE WHEN ?5 IS NULL THEN NULL ELSE 'k' END,?5,?6,CASE WHEN ?7 IS NULL THEN NULL ELSE 'k' END,?7,?8)",
@@ -253,27 +246,24 @@ fn report_counts_handed_over_materials_and_late_loans() {
         add("u", "B", "loan", 4., Some("2026-03-10T10:00:00.000Z"), Some("2026-03-12"), Some("2026-03-14T18:00:00.000Z"), None);
         add("v", "A", "loan", 3., Some("2026-03-10T10:00:00.000Z"), Some("2026-03-20"), None, None);
         add("w", "A", "loan", 1., Some("2026-03-10T10:00:00.000Z"), Some("2026-03-20"), Some("2026-03-20T10:00:00.000Z"), None);
-        let get = |period: &str, day: &str, hall: &str, scope: &str| {
-            let r = report(&db, period, day, hall, scope, 50).unwrap();
+        let get = |period: &str, day: &str, scope: &str| {
+            let r = report(&db, period, day, scope, 50).unwrap();
             let names = |list: &str, key: &str| r[list].as_array().unwrap().iter().map(|x| format!("{}={}", text(x, key),
                 if list == "late" { x["late"].clone() } else { x["qty"].clone() })).collect::<Vec<_>>().join(" ");
             [names("received", "material"), names("borrowed", "material"), names("late", "owner"), format!("{} {}", text(&r, "from"), text(&r, "to"))]
         };
-        assert_eq!(get("month", "2026-03-15", "", ""), ["A=3.0", "A=4.0 B=4.0", "v=1 u=1", "2026-03-01 2026-03-31"]);
-        assert_eq!(get("week", "2026-03-11", "", ""), ["A=2.0", "A=4.0 B=4.0", "u=1", "2026-03-09 2026-03-15"]);
-        assert_eq!(get("week", "2026-03-08", "", "")[0], "");
-        assert_eq!(get("month", "2026-03-15", "8000", "")[..3], ["A=3.0", "A=4.0", "v=1"]);
-        // A plant with the same number as a hall is ignored.
-        assert_eq!(get("month", "2026-03-15", "8001", "")[..3], ["", "B=4.0", "u=1"]);
-        assert_eq!(get("month", "2026-03-15", "", "02")[..3], ["", "B=4.0", "u=1"]);
+        assert_eq!(get("month", "2026-03-15", ""), ["A=3.0", "A=4.0 B=4.0", "v=1 u=1", "2026-03-01 2026-03-31"]);
+        assert_eq!(get("week", "2026-03-11", ""), ["A=2.0", "A=4.0 B=4.0", "u=1", "2026-03-09 2026-03-15"]);
+        assert_eq!(get("week", "2026-03-08", "")[0], "");
+        assert_eq!(get("month", "2026-03-15", "02")[..3], ["", "B=4.0", "u=1"]);
         // Still not returned, so it is late in every later period, but not before.
-        assert_eq!(get("month", "2026-04-15", "", "")[2], "v=1");
-        assert_eq!(get("month", "2026-02-15", "", "")[2], "");
-        let r = report(&db, "month", "2026-03-15", "", "", 50).unwrap();
+        assert_eq!(get("month", "2026-04-15", "")[2], "v=1");
+        assert_eq!(get("month", "2026-02-15", "")[2], "");
+        let r = report(&db, "month", "2026-03-15", "", 50).unwrap();
         assert_eq!((r["borrowed"][0]["open"].as_f64(), n(&r["late"][1], "days")), (Some(3.), 3));
         assert!(report_book(&r).unwrap().starts_with(b"PK"));
-        for (period, day, hall) in [("year", "", ""), ("week", "2026-13-01", ""), ("month", "", "9")] {
-            assert!(report(&db, period, day, hall, "", 50).is_err());
+        for (period, day) in [("year", ""), ("week", "2026-13-01")] {
+            assert!(report(&db, period, day, "", 50).is_err());
         }
     }
     std::fs::remove_dir_all(dir).unwrap();

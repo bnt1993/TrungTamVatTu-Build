@@ -1303,7 +1303,7 @@ tr[data-state=pending] .request-row-actions>[data-op=confirm][data-op]:not([data
 .report-block table{min-width:560px}
 .report-block{padding:16px 18px}
 .report-block .table-scroll{margin-top:10px}
-#report-period,#report-hall{width:auto}
+#report-period{width:auto}
 #report .actions .icon-btn{width:var(--h);height:var(--h);font-size:18px}
 @media(max-width:760px){
   #notice-open{min-width:44px;justify-content:center;padding:0}

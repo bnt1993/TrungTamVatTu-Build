@@ -168,7 +168,7 @@ function warehouseExtras(){
       '<p class="muted">'+empty+'</p>')+'</section>';
   }
   async function loadReport(){
-    const user=me,seq=++reportSeq,query=new URLSearchParams({period:$('report-period').value,day:reportDay,hall:$('report-hall').value});
+    const user=me,seq=++reportSeq,query=new URLSearchParams({period:$('report-period').value,day:reportDay});
     message('report-msg','Đang tải báo cáo…',true);
     try{
       const d=await api('/api/report?'+query);
@@ -191,7 +191,6 @@ function warehouseExtras(){
   }
   $('report-prev').onclick=()=>movePeriod('from',-1);
   $('report-next').onclick=()=>movePeriod('to',1);
-  $('report-hall').onchange=loadReport;
   $('report-period').onchange=()=>{reportDay='';loadReport();};
 
   // A USB scanner types the printed code very fast and ends with Enter.
@@ -218,7 +217,7 @@ function warehouseExtras(){
   },true);
 
   function start(){
-    notices=null;reportDay=$('report-hall').value='';$('report-period').value='week';reportShown=null;$('report-body').replaceChildren();
+    notices=null;reportDay='';$('report-period').value='week';reportShown=null;$('report-body').replaceChildren();
     loadMarks();checkNotices();
   }
   function stop(){

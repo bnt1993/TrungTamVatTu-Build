@@ -1,5 +1,5 @@
 {
-  "revision": "4.1.0-89a560ce4d4b975e",
+  "revision": "4.1.0-1158ed7709fbb38b",
   "files": {
     ".circleci/build.ps1": "176ad4cd73277d8d7b78ebdd0608c081add264c97c124b8639535dca8127b36a",
     ".circleci/config.yml": "0f2d562c54b48b3d47c4b70db249a08f21dd9e98113d8cefc8416645a69b4d17",
@@ -21,8 +21,8 @@
     "desktop/WarehouseStorage.cs": "aeab64662fee0fe2a23dd3edd19a83424a131e4795102e15eaff7fb46171d239",
     "docs/HUONG-DAN-377.md": "86eefa06e751aedfd59820e4b87faedfd189bc3763f37532c90b5d1f6e7b5210",
     "docs/Huong-dan-User-Trung-Tam-Vat-Tu-V3.8.3.pdf": "506b269acb434ddba8749a4fa242a623b2856c2c4bb901313abacf506e03f545",
-    "docs/Huong-dan-su-dung-Trung-tam-Vat-tu-V4.1.0.pdf": "29ae0d9476e200bdb3f87e0a1b2bb33ff65992b6a47f6b8ef20920032b205ceb",
-    "docs/Video-huong-dan-Trung-tam-Vat-tu-V4.1.0.mp4": "023f90c19601582ef05f4e0bc476aac114b09dab75e76008ec9479add393fa71",
+    "docs/Huong-dan-su-dung-Trung-tam-Vat-tu-V4.1.0.pdf": "23ffb9b5c2b5da9f5a1ef6211c2fb7d805b7eee4332696d6761b5fe1d241c9e6",
+    "docs/Video-huong-dan-Trung-tam-Vat-tu-V4.1.0.mp4": "587fdcd787eecbe35383f1b08ff6551ee96285a3c967d6317cfb73a2284661e6",
     "login-scene/build.mjs": "dbf3213921e7c86c3d6bbd5b7098912b72fa1d121134418c9e945d86a7a3e00e",
     "login-scene/package-lock.json": "effe579890a3284b11b1a1c2ce7fab335aef62ed875fc3de1ea29b9be95a940c",
     "login-scene/package.json": "9e640cbe91d91184856eaa1f9c262b24ab2298fee79e9ccf11e736ec18aea886",

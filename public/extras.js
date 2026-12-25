@@ -1,5 +1,5 @@
 'use strict';
-// Notices, marked materials, request templates, the monthly report and slip scanning.
+// Notices, marked materials, request templates, the report and slip scanning.
 function warehouseExtras(){
   const {flash}=ops;
   const refOf=row=>row.cart_id?'G'+row.cart_id:String(row.id);
@@ -159,34 +159,40 @@ function warehouseExtras(){
     openTemplates();
   };
 
-  // Monthly report
-  let reportSeq=0;
-  function reportTable(title,note,headers,list,draw){
-    return '<section class="surface report-block"><h2>'+title+'</h2>'+(note?'<p class="muted">'+note+'</p>':'')+(list.length?
+  // Weekly or monthly report
+  let reportSeq=0,reportDay='',reportShown=null;
+  function reportTable(title,headers,list,draw,empty){
+    return '<section class="surface report-block"><h2>'+title+'</h2>'+(list.length?
       '<div class="table-scroll"><table><thead><tr>'+headers.map(h=>'<th scope="col"'+(h.startsWith('#')?' class="num"':'')+'>'+h.replace('#','')+'</th>').join('')+'</tr></thead><tbody>'+
-      list.map(r=>'<tr>'+draw(r).map((v,i)=>'<td'+(headers[i].startsWith('#')?' class="num"':'')+'>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':
-      '<p class="muted">Không có dữ liệu trong tháng này.</p>')+'</section>';
+      list.map(r=>'<tr>'+draw(r).map((v,i)=>'<td'+(headers[i].startsWith('#')?' class="num"':'')+'>'+esc(v||'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':
+      '<p class="muted">'+empty+'</p>')+'</section>';
   }
   async function loadReport(){
-    const user=me,seq=++reportSeq,month=$('report-month').value;
+    const user=me,seq=++reportSeq,query=new URLSearchParams({period:$('report-period').value,day:reportDay,hall:$('report-hall').value});
     message('report-msg','Đang tải báo cáo…',true);
     try{
-      const d=await api('/api/report'+(month?'?month='+month:''));
+      const d=await api('/api/report?'+query);
       if(me!==user||seq!==reportSeq)return;
-      $('report-month').value=d.month;$('report-month').max=dayVN().slice(0,7);
-      $('report-export').href='/api/report.xlsx?month='+d.month;
-      const cost=d.prices?['#Chi phí ước tính']:[],money=r=>d.prices?[r.cost==null?null:num(Math.round(r.cost))]:[];
+      reportShown=d;
+      $('report-range').textContent=dateVN(d.from)+' – '+dateVN(d.to);
+      $('report-next').disabled=d.to>=dayVN();
+      $('report-export').href='/api/report.xlsx?'+query;
+      const items=['Mã SAP','Tên vật tư','#Số phiếu','#Số lượng','ĐVT'],item=r=>[r.material,r.descr,num(r.times),num(r.qty),r.uom];
       $('report-body').innerHTML=
-        reportTable('Vật tư dùng nhiều nhất','Theo số lần xuất kho 201, tối đa 20 mã.',['Mã SAP','Tên vật tư','#Số lần','#Số lượng','ĐVT',...cost],d.used,
-          r=>[r.material,r.descr,num(r.times),num(r.qty),r.uom,...money(r)])+
-        reportTable('Chi phí theo máy',d.prices?'Số lượng sửa chữa nhân đơn giá hiện tại. Mã chưa có giá không được tính.':'',['BM No','Tên máy','#Số mã','#Số dòng',...cost],d.machines,
-          r=>[r.equipment,r.model,num(r.materials),num(r.times),...money(r)])+
-        reportTable('Người mượn trả trễ','Phiếu mượn có hạn trả trong tháng.',['Người mượn','#Phiếu trễ','#Chưa trả','#Trễ lâu nhất'],d.borrowers,
-          r=>[r.label||r.owner,num(r.late),num(r.open),num(r.days)+' ngày']);
+        reportTable('Vật tư đã nhận',items,d.received,item,'Không có phiếu nhận nào được duyệt trong kỳ này.')+
+        reportTable('Vật tư đã mượn',[...items,'#Chưa trả'],d.borrowed,r=>[...item(r),num(r.open)],'Không có phiếu mượn nào được duyệt trong kỳ này.')+
+        reportTable('Người mượn trả trễ',['Người mượn','#Phiếu trễ','#Chưa trả','#Trễ lâu nhất'],d.late,r=>[r.label||r.owner,num(r.late),num(r.open),num(r.days)+' ngày'],'Không có ai trả trễ trong kỳ này.');
       message('report-msg');
     }catch(error){if(me===user&&seq===reportSeq){$('report-body').replaceChildren();message('report-msg',error.message);}}
   }
-  $('report-month').onchange=loadReport;
+  function movePeriod(edge,days){
+    if(!reportShown)return;
+    reportDay=new Date(Date.parse(reportShown[edge])+days*86400000).toISOString().slice(0,10);loadReport();
+  }
+  $('report-prev').onclick=()=>movePeriod('from',-1);
+  $('report-next').onclick=()=>movePeriod('to',1);
+  $('report-hall').onchange=loadReport;
+  $('report-period').onchange=()=>{reportDay='';loadReport();};
 
   // A USB scanner types the printed code very fast and ends with Enter.
   let typed='',lastKey=0,field=null,fieldValue='';
@@ -212,14 +218,14 @@ function warehouseExtras(){
   },true);
 
   function start(){
-    notices=null;$('report-month').value='';$('report-body').replaceChildren();
+    notices=null;reportDay=$('report-hall').value='';$('report-period').value='week';reportShown=null;$('report-body').replaceChildren();
     loadMarks();checkNotices();
   }
   function stop(){
     noticeSeq++;reportSeq++;notices=null;templates=[];typed='';
     marked.star=new Set();marked.watch=new Set();setStarredOnly(false);
     $('notice-count').hidden=$('overdue-count').hidden=true;$('overdue-loans').textContent='Mượn quá hạn';
-    for(const id of ['notice-list','template-list','report-body','report-msg'])$(id).replaceChildren();
+    for(const id of ['notice-list','template-list','report-body','report-msg','report-range'])$(id).replaceChildren();
   }
   return {start,stop,checkNotices,drawMarks,drawItemMarks,toggle,starLabel,watchLabel,canWatch,has,saveTemplate,saveSlip,loadReport};
 }

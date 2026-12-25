@@ -1,4 +1,4 @@
-// Notices for requesters, marked materials, request templates and the monthly report.
+// Notices for requesters, marked materials, request templates and the report.
 use crate::common::*;
 use rusqlite::{params, Connection, TransactionBehavior};
 use serde_json::{json, Value};
@@ -169,101 +169,112 @@ fn template(db: &Connection, user: &Value, body: &Value) -> Result<Value> {
     Ok(json!({"ok":true,"count":items.len()}))
 }
 
-// Costs are estimates: quantity times the current unit price.
-pub fn report(db: &Connection, month: &str, scope: &str, prices: bool, limit: i64) -> Result<Value> {
-    let today = (chrono::Utc::now() + chrono::Duration::hours(7)).date_naive().to_string();
-    let first = if month.is_empty() {
-        // Without a choice, show the latest month that has issues.
-        let last = one(db, "SELECT MAX(posting) day FROM usage_history WHERE movement='201' AND posting<=?", &[json!(today)])?;
-        format!("{}-01", last["day"].as_str().unwrap_or(&today).get(..7).unwrap_or(&today[..7]))
-    } else {
-        format!("{month}-01")
+// What was handed over in one week (Monday to Sunday) or month, and who returned late.
+pub fn report(db: &Connection, period: &str, day: &str, hall: &str, scope: &str, limit: i64) -> Result<Value> {
+    use chrono::{Datelike, Duration, Months, NaiveDate};
+    let bad = || Error::bad("Kỳ báo cáo không hợp lệ.");
+    let today = (chrono::Utc::now() + Duration::hours(7)).date_naive();
+    let day = if day.is_empty() { today } else { NaiveDate::parse_from_str(day, "%Y-%m-%d").map_err(|_| bad())? };
+    let (start, end) = match period {
+        "week" => {
+            let monday = day.checked_sub_signed(Duration::days(day.weekday().num_days_from_monday().into())).ok_or_else(bad)?;
+            (monday, monday.checked_add_signed(Duration::days(7)).ok_or_else(bad)?)
+        }
+        "" | "month" => {
+            let first = day.with_day(1).ok_or_else(bad)?;
+            (first, first.checked_add_months(Months::new(1)).ok_or_else(bad)?)
+        }
+        _ => return Err(bad()),
     };
-    let start = chrono::NaiveDate::parse_from_str(&first, "%Y-%m-%d").ok()
-        .filter(|_| first.len() == 10).ok_or_else(|| Error::bad("Tháng không hợp lệ."))?;
-    let end = start.checked_add_months(chrono::Months::new(1)).ok_or_else(|| Error::bad("Tháng không hợp lệ."))?;
-    let period = [json!(start.to_string()), json!(end.to_string())];
-    let with = |more: Vec<Value>| { let mut args = period.to_vec(); args.extend(more); args.push(json!(limit)); args };
-
-    // An issue in another unit than the stock has no comparable price.
-    let cost = if prices { "SUM(ABS(h.qty)*CASE WHEN EXISTS(SELECT 1 FROM stock u WHERE u.material=h.material
-        AND UPPER(TRIM(COALESCE(u.uom,'')))=UPPER(TRIM(h.uom))) THEN pr.unit_price END)" } else { "NULL" };
-    let (seen, args) = crate::query::history_scope(scope);
-    let used = rows(db, &format!("SELECT h.material,MAX(h.descr) descr,UPPER(TRIM(h.uom)) uom,SUM(ABS(h.qty)) qty,
-        COUNT(*) times,{cost} cost FROM usage_history h LEFT JOIN material_prices pr ON pr.key=h.material
-        WHERE h.movement='201' AND h.posting>=? AND h.posting<? AND {seen}
-        GROUP BY h.material,UPPER(TRIM(h.uom)) ORDER BY times DESC,qty DESC,h.material LIMIT ?"), &with(args))?;
-
-    let cost = if prices { "SUM(ABS(r.qty)*pr.unit_price)" } else { "NULL" };
-    let (seen, args) = crate::query::machine_access(scope, "r");
-    let machines = rows(db, &format!("SELECT r.equipment,MAX(r.model) model,COUNT(DISTINCT r.material) materials,
-        COUNT(*) times,{cost} cost FROM repair_usage r LEFT JOIN material_prices pr ON pr.key=r.material
-        WHERE r.closed>=? AND r.closed<? AND {seen}
-        GROUP BY r.equipment ORDER BY cost DESC NULLS LAST,times DESC,r.equipment LIMIT ?"), &with(args))?;
-
-    let (seen, args) = scope_sql(scope, "");
-    let returned = format!("COALESCE(date(returned_at,'+7 hours'),{TODAY})");
-    let borrowers = rows(db, &format!("SELECT owner,MAX(owner_label) label,COUNT(*) late,
-        SUM(returned_by IS NULL) open,CAST(MAX(julianday({returned})-julianday(due_date)) AS INTEGER) days
-        FROM material_requests WHERE request_type='loan' AND confirmed_by IS NOT NULL AND cancelled_by IS NULL
-        AND deleted_by IS NULL AND due_date>=? AND due_date<? AND {returned}>due_date AND {seen}
-        GROUP BY owner ORDER BY late DESC,days DESC,owner LIMIT ?"), &with(args))?;
-    Ok(json!({"month":start.format("%Y-%m").to_string(),"prices":prices,"used":used,"machines":machines,"borrowers":borrowers}))
+    // Each hall is one SAP storage location; the warehouse has a single plant.
+    if !matches!(hall, "" | "8000" | "8001") {
+        return Err(Error::bad("Hall không hợp lệ."));
+    }
+    let (visible, bins) = scope_sql(scope, "r");
+    let base = format!("FROM material_requests r WHERE r.confirmed_by IS NOT NULL AND r.cancelled_by IS NULL AND r.deleted_by IS NULL
+        AND {visible} AND (?='' OR EXISTS (SELECT 1 FROM stock s WHERE s.material=r.material AND s.bin=r.bin AND s.sloc=?))");
+    let with = |more: &[Value]| {
+        let mut args = bins.clone();
+        args.extend([json!(hall), json!(hall)]);
+        args.extend_from_slice(more);
+        args
+    };
+    let handed = |kind: &str| rows(db, &format!("SELECT r.material,MAX(r.descr) descr,r.uom,COUNT(*) times,SUM(r.qty) qty,
+        SUM(CASE WHEN r.returned_by IS NULL THEN r.qty ELSE 0 END) open {base}
+        AND r.request_type=? AND date(r.confirmed_at,'+7 hours')>=? AND date(r.confirmed_at,'+7 hours')<?
+        GROUP BY r.material,r.uom ORDER BY times DESC,qty DESC,r.material LIMIT ?"),
+        &with(&[json!(kind), json!(start.to_string()), json!(end.to_string()), json!(limit)]));
+    // Late at any time in the period, also when the due date was earlier.
+    let back = format!("COALESCE(date(r.returned_at,'+7 hours'),{TODAY})");
+    let late = rows(db, &format!("SELECT r.owner,MAX(r.owner_label) label,COUNT(*) late,SUM(r.returned_by IS NULL) open,
+        CAST(MAX(julianday({back})-julianday(r.due_date)) AS INTEGER) days {base}
+        AND r.request_type='loan' AND r.due_date<? AND {back}>r.due_date AND {back}>=?
+        GROUP BY r.owner ORDER BY open DESC,days DESC,r.owner LIMIT ?"),
+        &with(&[json!(end.to_string()), json!(start.to_string()), json!(limit)]))?;
+    let last = end.pred_opt().ok_or_else(bad)?;
+    Ok(json!({"period":if period == "week" { "week" } else { "month" },"from":start.to_string(),"to":last.to_string(),
+        "hall":hall,"received":handed("receive")?,"borrowed":handed("loan")?,"late":late}))
 }
 
 pub fn report_book(report: &Value) -> Result<Vec<u8>> {
-    let priced = report["prices"] == true;
     let table = |key: &str, columns: &[&str]| -> Vec<Vec<Value>> {
-        let columns: Vec<&str> = columns.iter().copied().filter(|c| priced || *c != "cost").collect();
-        report[key].as_array().into_iter().flatten().map(|r| arr(r, &columns)).collect()
-    };
-    let headers = |names: &[&'static str]| -> Vec<&'static str> {
-        names.iter().copied().filter(|h| priced || !h.starts_with("Chi phí")).collect()
+        report[key].as_array().into_iter().flatten().map(|r| arr(r, columns)).collect()
     };
     crate::excel::book(&[
-        ("Vật tư dùng nhiều", headers(&["Mã SAP", "Tên vật tư", "ĐVT", "Số lượng xuất", "Số lần xuất", "Chi phí ước tính"]),
-            table("used", &["material", "descr", "uom", "qty", "times", "cost"])),
-        ("Chi phí theo máy", headers(&["BM No", "Tên máy", "Số mã vật tư", "Số dòng sửa chữa", "Chi phí ước tính"]),
-            table("machines", &["equipment", "model", "materials", "times", "cost"])),
-        ("Mượn trễ", headers(&["Người mượn", "Số phiếu trễ", "Chưa trả", "Trễ lâu nhất (ngày)"]),
-            table("borrowers", &["label", "late", "open", "days"])),
+        ("Vật tư đã nhận", vec!["Mã SAP", "Tên vật tư", "Số phiếu", "Số lượng", "ĐVT"],
+            table("received", &["material", "descr", "times", "qty", "uom"])),
+        ("Vật tư đã mượn", vec!["Mã SAP", "Tên vật tư", "Số phiếu", "Số lượng", "ĐVT", "Chưa trả"],
+            table("borrowed", &["material", "descr", "times", "qty", "uom", "open"])),
+        ("Người mượn trả trễ", vec!["Người mượn", "Số phiếu trễ", "Chưa trả", "Trễ lâu nhất (ngày)"],
+            table("late", &["label", "late", "open", "days"])),
     ])
 }
 
 #[test]
-fn report_counts_one_month_and_late_loans() {
+fn report_counts_handed_over_materials_and_late_loans() {
     let dir = std::env::temp_dir().join(format!("lx02-report-{}", hex::encode(rand::random::<[u8; 8]>())));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("data.db");
     crate::data::init(&path).unwrap();
     {
         let db = crate::data::connect(&path).unwrap();
-        db.execute_batch("INSERT INTO stock(material,plant,sloc,bin,qty,uom) VALUES('A','P','S','01-A',5,'PC'),('B','P','S','02-A',5,'PC');
-            INSERT INTO material_prices(key,unit_price) VALUES('A',10),('B',2);").unwrap();
-        for (key, material, day, movement, qty, uom) in [("1","A","2026-03-01","201",-2.,"pc"),("2","A","2026-03-31","201",-1.,"PC"),
-            ("3","A","2026-04-01","201",-9.,"PC"),("4","A","2026-03-05","101",50.,"PC"),("5","B","2026-03-05","201",-4.,"BOX")] {
-            db.execute("INSERT INTO usage_history VALUES(?1,?2,'P','S','D',?1,'2026',?3,?4,'Name',?5,?6,'','','','')",
-                params![key, material, day, movement, qty, uom]).unwrap();
-        }
-        db.execute("INSERT INTO repair_usage VALUES('k','A','BM1','Model','R','','2026-03-09',3,'','')", []).unwrap();
-        for (due, back) in [("2026-03-10", Some("2026-03-12T18:00:00.000Z")), ("2026-03-10", Some("2026-03-10T03:00:00.000Z")), ("2026-03-20", None)] {
-            db.execute("INSERT INTO material_requests(owner,owner_label,material,bin,uom,qty,created,request_type,confirmed_by,due_date,returned_by,returned_at)
-                VALUES('u','U','A','01-A','PC',1,'2026-03-01','loan','k',?1,CASE WHEN ?2 IS NULL THEN NULL ELSE 'k' END,?2)", params![due, back]).unwrap();
-        }
-        let r = report(&db, "2026-03", "", true, 50).unwrap();
-        assert_eq!(r["used"][0], json!({"material":"A","descr":"Name","uom":"PC","qty":3.,"times":2,"cost":30.}));
-        // Issued in a unit that the stock price does not describe.
-        assert_eq!((&r["used"][1]["material"], &r["used"][1]["cost"]), (&json!("B"), &Value::Null));
-        assert_eq!(r["machines"][0]["cost"], json!(30.));
-        // Returned at 01:00 on 13 March in Vietnam, three days late.
-        assert_eq!((n(&r["borrowers"][0], "late"), n(&r["borrowers"][0], "open")), (2, 1));
-        assert!(n(&r["borrowers"][0], "days") > 3);
+        db.execute_batch("INSERT INTO stock(material,plant,sloc,bin,qty,uom) VALUES('A','P','8000','01-A',5,'PC'),('B','8000','8001','02-A',5,'PC');").unwrap();
+        let add = |owner: &str, material: &str, kind: &str, qty: f64, confirmed: Option<&str>, due: Option<&str>, back: Option<&str>, cancelled: Option<&str>| {
+            db.execute("INSERT INTO material_requests(owner,owner_label,material,bin,uom,qty,created,request_type,confirmed_by,confirmed_at,due_date,returned_by,returned_at,cancelled_by)
+                VALUES(?1,?1,?2,CASE ?2 WHEN 'A' THEN '01-A' ELSE '02-A' END,'PC',?3,'2026-03-01',?4,CASE WHEN ?5 IS NULL THEN NULL ELSE 'k' END,?5,?6,CASE WHEN ?7 IS NULL THEN NULL ELSE 'k' END,?7,?8)",
+                params![owner, material, qty, kind, confirmed, due, back, cancelled]).unwrap();
+        };
+        // 17:30 UTC on Sunday 8 March is already Monday in Vietnam.
+        add("u", "A", "receive", 2., Some("2026-03-08T17:30:00.000Z"), None, None, None);
+        add("u", "A", "receive", 1., Some("2026-03-31T10:00:00.000Z"), None, None, None);
+        add("u", "B", "receive", 9., Some("2026-04-01T10:00:00.000Z"), None, None, None);
+        add("u", "B", "receive", 9., Some("2026-03-10T10:00:00.000Z"), None, None, Some("k"));
+        add("u", "B", "receive", 9., None, None, None, None);
+        add("u", "B", "loan", 4., Some("2026-03-10T10:00:00.000Z"), Some("2026-03-12"), Some("2026-03-14T18:00:00.000Z"), None);
+        add("v", "A", "loan", 3., Some("2026-03-10T10:00:00.000Z"), Some("2026-03-20"), None, None);
+        add("w", "A", "loan", 1., Some("2026-03-10T10:00:00.000Z"), Some("2026-03-20"), Some("2026-03-20T10:00:00.000Z"), None);
+        let get = |period: &str, day: &str, hall: &str, scope: &str| {
+            let r = report(&db, period, day, hall, scope, 50).unwrap();
+            let names = |list: &str, key: &str| r[list].as_array().unwrap().iter().map(|x| format!("{}={}", text(x, key),
+                if list == "late" { x["late"].clone() } else { x["qty"].clone() })).collect::<Vec<_>>().join(" ");
+            [names("received", "material"), names("borrowed", "material"), names("late", "owner"), format!("{} {}", text(&r, "from"), text(&r, "to"))]
+        };
+        assert_eq!(get("month", "2026-03-15", "", ""), ["A=3.0", "A=4.0 B=4.0", "v=1 u=1", "2026-03-01 2026-03-31"]);
+        assert_eq!(get("week", "2026-03-11", "", ""), ["A=2.0", "A=4.0 B=4.0", "u=1", "2026-03-09 2026-03-15"]);
+        assert_eq!(get("week", "2026-03-08", "", "")[0], "");
+        assert_eq!(get("month", "2026-03-15", "8000", "")[..3], ["A=3.0", "A=4.0", "v=1"]);
+        // A plant with the same number as a hall is ignored.
+        assert_eq!(get("month", "2026-03-15", "8001", "")[..3], ["", "B=4.0", "u=1"]);
+        assert_eq!(get("month", "2026-03-15", "", "02")[..3], ["", "B=4.0", "u=1"]);
+        // Still not returned, so it is late in every later period, but not before.
+        assert_eq!(get("month", "2026-04-15", "", "")[2], "v=1");
+        assert_eq!(get("month", "2026-02-15", "", "")[2], "");
+        let r = report(&db, "month", "2026-03-15", "", "", 50).unwrap();
+        assert_eq!((r["borrowed"][0]["open"].as_f64(), n(&r["late"][1], "days")), (Some(3.), 3));
         assert!(report_book(&r).unwrap().starts_with(b"PK"));
-        assert_eq!(report(&db, "2026-03", "", false, 50).unwrap()["used"][0]["cost"], Value::Null);
-        assert_eq!(report(&db, "2026-03", "02", true, 50).unwrap()["used"].as_array().unwrap().len(), 1);
-        assert_eq!(report(&db, "", "", true, 50).unwrap()["month"], "2026-04");
-        assert!(report(&db, "2026-3", "", true, 50).is_err());
-        assert!(report(&db, "2026-13", "", true, 50).is_err());
+        for (period, day, hall) in [("year", "", ""), ("week", "2026-13-01", ""), ("month", "", "9")] {
+            assert!(report(&db, period, day, hall, "", 50).is_err());
+        }
     }
     std::fs::remove_dir_all(dir).unwrap();
 }

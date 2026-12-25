@@ -13,7 +13,7 @@
 - **Quét QR**: máy quét USB (chế độ bàn phím, kết thúc bằng Enter hoặc Tab) mở ngay phiếu tương ứng ở bất kỳ trang nào. Thủ kho xác nhận được cả phiếu lẻ trong cửa sổ phiếu.
 - **Phiếu mẫu**: lưu từ giỏ hoặc từ một phiếu cũ, tối đa 50 mẫu cho mỗi tài khoản. Dùng mẫu chỉ sửa số lượng.
 - **Yêu thích** và **Báo khi có hàng lại**: có trong menu chuột phải và khung chi tiết ở trang Tồn kho. Nút **Yêu thích** lọc các mã đã đánh dấu.
-- **Báo cáo tháng** cho quản trị và thủ kho: vật tư xuất nhiều nhất, chi phí theo máy, người mượn trả trễ; xuất được Excel. Chi phí là ước tính theo đơn giá hiện tại và chỉ hiện với tài khoản được xem giá.
+- **Báo cáo** theo tuần hoặc tháng cho quản trị và thủ kho: vật tư đã nhận, vật tư đã mượn (theo ngày kho duyệt) và người mượn trả trễ. Lọc được theo 8000 (Hall 1) hoặc 8001 (Hall 2) dựa vào Storage Location; xuất được Excel.
 
 ## Thay đổi trong V4.0.0
 

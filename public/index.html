@@ -95,7 +95,7 @@
           <div class="nav-list" id="history-links">
             <strong class="nav-caption">Lịch sử</strong>
             <button type="button" class="nav-link" data-t="usage" title="Lịch sử sử dụng"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 11A8.7 8.7 0 1 1 5 17M3 5V11H9M12 7V12L15 14"/></svg><span class="nav-text">Lịch sử sử dụng</span></button>
-            <button type="button" class="nav-link" data-t="report" data-r="admin,keeper" title="Báo cáo tháng"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V4M4 20h17M8.5 16v-5M13 16V7M17.5 16v-3"/></svg><span class="nav-text">Báo cáo tháng</span></button>
+            <button type="button" class="nav-link" data-t="report" data-r="admin,keeper" title="Báo cáo"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V4M4 20h17M8.5 16v-5M13 16V7M17.5 16v-3"/></svg><span class="nav-text">Báo cáo</span></button>
             <button type="button" class="nav-link" data-t="searches" hidden title="Lịch sử tìm kiếm"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11A7 7 0 1 0 18 11A7 7 0 1 0 4 11M16 16L21 21M11 8V11L13 12.5"/></svg><span class="nav-text">Lịch sử tìm kiếm</span></button>
           </div>
         </div>
@@ -153,7 +153,11 @@
     <div id="search-list" aria-live="polite"></div>
     <div class="pagination" id="hist-pages" hidden><span class="muted" id="hist-range"></span><div class="pagination-controls"><button type="button" id="hist-prev" aria-label="Trang trước" title="Trang trước">‹</button><span id="hist-page" class="page-indicator" aria-live="polite"></span><button type="button" id="hist-next" aria-label="Trang sau" title="Trang sau">›</button></div></div></div></section>
 <section id="report" hidden>
-  <div class="page-heading"><div><h1>Báo cáo tháng</h1></div><div class="actions"><label for="report-month" class="sr-only">Tháng</label><input type="month" id="report-month"><a class="button" id="report-export" href="/api/report.xlsx" download>Xuất Excel</a></div></div>
+  <div class="page-heading"><div><h1>Báo cáo</h1><p id="report-range" class="muted" role="status"></p></div><div class="actions">
+    <label for="report-hall" class="sr-only">Hall</label><select id="report-hall"><option value="">Tất cả hall</option><option value="8000">8000 (Hall 1)</option><option value="8001">8001 (Hall 2)</option></select>
+    <label for="report-period" class="sr-only">Kỳ</label><select id="report-period"><option value="week">Theo tuần</option><option value="month">Theo tháng</option></select>
+    <button type="button" id="report-prev" class="icon-btn" aria-label="Kỳ trước" title="Kỳ trước">‹</button><button type="button" id="report-next" class="icon-btn" aria-label="Kỳ sau" title="Kỳ sau">›</button>
+    <a class="button" id="report-export" href="/api/report.xlsx" download>Xuất Excel</a></div></div>
   <p id="report-msg" class="message" role="status"></p>
   <div id="report-body"></div>
 </section>

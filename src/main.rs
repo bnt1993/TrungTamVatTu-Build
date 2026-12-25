@@ -215,9 +215,11 @@ fn read_api(db:&Connection,s:&AppState,token:&str,path:&str,qv:&Q)->Result<Respo
         "/api/report"|"/api/report.xlsx"=>{
             guard(&["admin","keeper"])?;
             let export=path.ends_with(".xlsx");
-            let report=extras::report(db,q(qv,"month"),&scope,prices,if export{10_000}else{20})?;
+            let hall=q(qv,"hall");
+            let report=extras::report(db,q(qv,"period"),q(qv,"day"),hall,&scope,if export{10_000}else{50})?;
             if !export{return reply(report)}
-            download(&format!("bao-cao-{}.xlsx",text(&report,"month")),"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",extras::report_book(&report)?)
+            let name=format!("bao-cao-{}-{}{}{hall}.xlsx",if report["period"]=="week"{"tuan"}else{"thang"},text(&report,"from"),if hall.is_empty(){""}else{"-"});
+            download(&name,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",extras::report_book(&report)?)
         },
         "/api/me"=>{let mut user=u; user["server_version"]=json!(env!("CARGO_PKG_VERSION")); user["material_requests"]=json!(true);user["password_requests"]=json!(true); reply(user)},
         "/api/requests/slip"=>reply(orders::slip(db,&u,q(qv,"id"))?),

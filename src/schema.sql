@@ -117,3 +117,18 @@ CREATE TABLE IF NOT EXISTS auto_imports(
     revision INTEGER NOT NULL, at TEXT NOT NULL, handled_by TEXT,
     modified INTEGER NOT NULL, import_id INTEGER
 );
+
+-- What the warehouse did with a request, for the person who sent it.
+CREATE TABLE IF NOT EXISTS request_notices(
+    uid TEXT NOT NULL, key TEXT NOT NULL, slip TEXT NOT NULL, message TEXT NOT NULL,
+    at TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uid,key)
+) WITHOUT ROWID;
+-- Favourite materials (star) and out-of-stock materials to report when they return (watch).
+CREATE TABLE IF NOT EXISTS material_marks(
+    owner TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('star','watch')), material TEXT NOT NULL,
+    PRIMARY KEY(owner,kind,material)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS request_templates(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, name TEXT NOT NULL,
+    note TEXT NOT NULL, items TEXT NOT NULL, updated TEXT NOT NULL, UNIQUE(owner,name)
+);

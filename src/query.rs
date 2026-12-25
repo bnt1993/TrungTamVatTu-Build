@@ -28,6 +28,10 @@ pub fn stock_filter(qv:&Q,scope:&str)->Result<(String,Vec<Value>)>{
     if let Ok(d)=q(qv,"old").parse::<i64>(){if [90,180,365,730,1095].contains(&d){c.push("qty>0 AND gr<>'' AND gr<=?".into());a.push(json!(cutoff(d)));}}
     match q(qv,"qty"){"positive"=>c.push("qty>0".into()),"zero"=>c.push("qty=0".into()),"negative"=>c.push("qty<0".into()),_=>{}}
     let by_threshold="SELECT 1 FROM material_planning rp WHERE rp.key=stock.material AND rp.reorder_point IS NOT NULL";
+    if !q(qv,"starred_by").is_empty(){
+        c.push("stock.material IN (SELECT material FROM material_marks WHERE owner=? AND kind='star')".into());
+        a.push(json!(q(qv,"starred_by")));
+    }
     let threshold=q(qv,"reorder");
     match threshold{
         ""=>{},
@@ -102,6 +106,8 @@ fn stock_levels(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
         COUNT(CASE WHEN stock.qty<>0 AND stock.qty=p.reorder_point THEN 1 END) equal,\
         COUNT(CASE WHEN stock.qty<>0 AND stock.qty<p.reorder_point THEN 1 END) below \
         FROM stock {PLANNING_JOIN} {w}");
+    // Starring a material is not an import, so those counts are never kept.
+    if !q(qv,"starred_by").is_empty(){return one(db,&sql,&a)}
     cached_counts(db,&sql,&a)
 }
 // Counting every row is the slowest part of opening the stock table, so keep

@@ -17,7 +17,7 @@ function inventoryOperations(){
   }
   function notify(id,text,ok){
     if(!text||id==='copy-status'||/Đang |…$/.test(text)||!$(id).getClientRects().length)return;
-    if(id==='stock-msg'||id==='quantity-error'||id==='cart-error'||id==='slip-error'||/-msg$|-message$|-result$/.test(id))
+    if(id==='stock-msg'||id==='quantity-error'||id==='cart-error'||id==='copy-error'||id==='slip-error'||/-msg$|-message$|-result$/.test(id))
       flash(text,ok?'success':/vượt|nhập số trang|tối đa/i.test(text)?'warn':'error');
   }
 
@@ -304,7 +304,7 @@ function inventoryOperations(){
       warning.textContent=Number(r.qty)>r.available?'Vượt tồn':'';
     });
     $('cart-summary').textContent=cart.items.length+' dòng · '+Array.from(totals,([unit,v])=>num(v)+' '+unit).join(' · ');
-    $('cart-send').disabled=sending||!cart.items.length;
+    $('cart-send').disabled=$('cart-template').disabled=sending||!cart.items.length;
   }
   function drawCart(){
     $('cart-lines').innerHTML=cart.items.map((r,i)=>'<div class="cart-line" data-line="'+i+'"><div><b>'+esc(r.material)+'</b> · Bin '+esc(r.bin)+'<small>'+esc(r.descr||'')+'</small><small>Khả dụng lúc chọn '+num(r.available)+' '+esc(r.uom)+' <strong class="line-warning"></strong></small></div>'+
@@ -328,6 +328,10 @@ function inventoryOperations(){
     else cart.items[i].qty=Math.max(1,Number(cart.items[i].qty)+Number(b.dataset.delta));
     if(!cart.items.length){cart=emptyCart();message('cart-error');}
     saveCart();drawCart();
+  };
+  $('cart-template').onclick=()=>{
+    const days=cart.due?Math.max(0,Math.round((Date.parse(cart.due)-Date.parse(dayVN()))/86400000)):null;
+    extras.saveTemplate(cart.items.map(({material,bin,uom,descr,qty,request_type})=>({material,bin,uom,descr,qty,request_type,days})),cart.note);
   };
   $('cart-note').oninput=e=>{cart.note=e.target.value;saveCart();};
   $('cart-due').oninput=e=>{cart.due=e.target.value;saveCart();};
@@ -353,6 +357,93 @@ function inventoryOperations(){
       if(me===user)message('cart-error',error.message+(error.status?'':' Hãy thử lại với giỏ này.'));
     }finally{if(user===me){sending=false;drawCart();}}
   };
+  // Send a whole old slip again as a new one. Only the quantities can change.
+  let slipCopy=null;
+  function summarizeCopy(){
+    const used=slipCopy.items.filter(r=>r.qty>0);
+    slipCopy.items.forEach((r,i)=>{
+      $('copy-lines').children[i].querySelector('.line-warning').textContent=r.missing?'Không còn trong tồn kho':r.qty>r.available?'Vượt tồn':'';
+    });
+    $('copy-summary').textContent='Sẽ gửi '+used.length+' / '+slipCopy.items.length+' dòng';
+    $('copy-send').disabled=slipCopy.sending||!used.length;
+  }
+  function drawCopy(){
+    $('copy-lines').innerHTML=slipCopy.items.map((r,i)=>'<div class="copy-line" data-line="'+i+'"><div><b>'+esc(r.material)+'</b> · Bin '+esc(r.bin)+' · '+(r.request_type==='loan'?'Mượn':'Nhận')+
+      '<small>'+esc(r.descr||'')+'</small><small>'+(r.missing?'':'Khả dụng '+num(r.available)+' '+esc(r.uom)+' ')+(r.dropped?'· '+r.dropped+' ở phiếu cũ ':'')+'<strong class="line-warning"></strong></small></div>'+
+      '<div class="step"><button type="button" data-delta="-1" aria-label="Giảm"'+(r.missing?' disabled':'')+'>−</button><input type="number" min="0" step="any" aria-label="Số lượng '+esc(r.material)+'" value="'+esc(r.qty)+'"'+(r.missing?' disabled':'')+'>'+
+      '<button type="button" data-delta="1" aria-label="Tăng"'+(r.missing?' disabled':'')+'>+</button></div></div>').join('');
+    summarizeCopy();
+  }
+  // The lines of an old slip. A partial issue split one line in two, so join them again.
+  function linesOf(list){
+    const lines=new Map();
+    for(const r of list){
+      const id=JSON.stringify([r.material,r.bin,r.uom||'']),dropped=r.deleted_by?'Đã xóa':r.cancelled_by?'Đã hủy':'';
+      const line=lines.get(id)||{material:r.material,bin:r.bin,uom:r.uom||'',descr:r.descr,request_type:r.request_type,due:loanDue(r),qty:0,dropped};
+      // Lines removed or cancelled on the old slip start at 0, so they are not sent by accident.
+      if(!dropped){line.qty=Number((line.qty+r.qty).toFixed(6));line.dropped='';}
+      lines.set(id,line);
+    }
+    // One slip has one note, so join notes that were edited later.
+    const note=Array.from(new Set(list.map(r=>r.note).filter(Boolean))).join(' · ').slice(0,500);
+    return {lines:Array.from(lines.values()),note};
+  }
+  async function openCopy(from,lines,note,partial=false){
+    const user=me;
+    try{
+      const found=await stockFor(lines);
+      if(me!==user||document.querySelector('dialog[open]'))return;
+      const items=lines.map((r,i)=>({...r,missing:!found[i],available:found[i]?stockLimit(found[i]):0,qty:found[i]?r.qty:0}));
+      // One slip also has one due date: keep the earliest.
+      const due=items.map(r=>r.request_type==='loan'&&r.due).filter(Boolean).sort()[0];
+      slipCopy={id:randomId(),from,items,note,due,sending:false};
+      $('copy-title').textContent='Tạo lại từ '+from;
+      $('copy-note').textContent=[note&&'Ghi chú: '+note,due&&'Hạn trả dòng mượn: '+dateVN(due),
+        partial&&'Chỉ gồm các Bin bạn được cấp quyền.'].filter(Boolean).join('\n');
+      message('copy-error');drawCopy();$('copy-dialog').showModal();
+      $('copy-lines').querySelector('input:enabled')?.select();
+    }catch(error){if(me===user)flash(error.message,'error');}
+  }
+  async function copySlip(id){
+    const user=me;
+    try{
+      const d=await api('/api/requests/slip?id='+encodeURIComponent(id));
+      if(me!==user)return;
+      const {lines,note}=linesOf(d.rows);
+      await openCopy('phiếu '+d.number,lines,note,d.partial);
+    }catch(error){if(me===user)flash(error.message,'error');}
+  }
+  $('copy-lines').oninput=e=>{
+    slipCopy.items[e.target.closest('[data-line]').dataset.line].qty=e.target.valueAsNumber||0;summarizeCopy();
+  };
+  $('copy-lines').onclick=e=>{
+    const b=e.target.closest('[data-delta]');if(!b||slipCopy.sending)return;
+    const line=slipCopy.items[b.closest('[data-line]').dataset.line];
+    line.qty=Math.max(0,Number((line.qty+Number(b.dataset.delta)).toFixed(6)));
+    b.parentElement.querySelector('input').value=line.qty;summarizeCopy();
+  };
+  $('copy-send').onclick=async()=>{
+    const active=slipCopy,user=me;
+    if(!active||active.sending||!user)return;
+    if(active.items.some(r=>r.qty<0))return message('copy-error','Số lượng không được nhỏ hơn 0.');
+    const used=active.items.filter(r=>r.qty>0),exceeds=used.some(r=>r.qty>r.available);
+    if(!used.length||(exceeds&&!confirm('Có dòng vượt tồn khả dụng tại Bin. Vẫn gửi để thủ kho kiểm tra?')))return;
+    active.sending=true;summarizeCopy();message('copy-error');
+    try{
+      const result=await send('/api/requests/cart',{client_id:active.id,note:active.note,due_date:active.due,accept_over:exceeds,balances:used.map(r=>r.available),
+        items:used.map(({material,bin,uom,qty,request_type})=>({material,bin,uom,qty,request_type}))});
+      if(user!==me||active!==slipCopy)return;
+      if(result.stock){
+        used.forEach((r,i)=>r.available=result.stock[i]);
+        active.sending=false;drawCopy();message('copy-error','Tồn kho đã thay đổi. Kiểm tra các dòng vượt tồn rồi gửi lại.');return;
+      }
+      $('copy-dialog').close();
+      flash((result.replayed?'Đã ghi nhận trước đó · Phiếu G':'Đã tạo phiếu G')+result.id+' từ '+active.from+' · '+result.count+' dòng');
+      if(tabId==='inbox'||tabId==='requests')refreshRequests(tabId);
+    }catch(error){
+      if(user===me&&active===slipCopy)message('copy-error',error.message+(error.status?'':' Hãy gửi lại ngay trên phiếu này.'));
+    }finally{if(active===slipCopy){active.sending=false;summarizeCopy();}}
+  };
   const slip=$('slip-dialog');
   let slipId,version=0,documentData,slipRefresh;
   const pendingRows=d=>d.rows.filter(r=>requestState(r)==='pending').map(r=>[r.id,r.revision]);
@@ -366,7 +457,7 @@ function inventoryOperations(){
     $('slip-content').innerHTML='<div class="slip-head"><div><strong>'+esc(first.owner_label||first.owner)+'</strong><p>'+esc(stamp(first.created))+' · '+(d.rows.length-pending.length)+'/'+d.rows.length+' dòng đã xử lý</p>'+
       (d.partial?'<b>Chỉ hiển thị các Bin được cấp quyền</b>':'')+(sharedNote?'<p class="slip-note">Ghi chú · '+esc(sharedNote)+'</p>':'')+'</div><canvas aria-label="Mã QR của phiếu"></canvas></div>'+
       '<div class="slip-table"><table><thead><tr><th>Mã SAP</th><th>Bin</th><th>Số lượng</th><th>Loại</th><th>Trạng thái</th></tr></thead><tbody>'+
-      d.rows.map(r=>'<tr><td>'+esc(r.material)+'</td><td>'+esc(r.bin)+'</td><td>'+num(r.qty)+' '+esc(r.uom)+'</td><td>'+(r.request_type==='loan'?'Mượn'+(r.due_date?'<br><small>Hạn trả '+esc(dateVN(r.due_date))+'</small>':''):'Nhận')+'</td><td>'+esc(requestLabels[requestState(r)])+'</td></tr>'+
+      d.rows.map(r=>'<tr><td>'+esc(r.material)+'</td><td>'+esc(r.bin)+'</td><td>'+num(r.qty)+' '+esc(r.uom)+(r.asked_qty?'<br><small>Xin '+num(r.asked_qty)+'</small>':'')+'</td><td>'+(r.request_type==='loan'?'Mượn'+(r.due_date?'<br><small>Hạn trả '+esc(dateVN(r.due_date))+'</small>':''):'Nhận')+'</td><td>'+esc(requestLabels[requestState(r)])+'</td></tr>'+
       (r.deleted_by?'<tr><td colspan="5" class="slip-note">Lý do xóa · '+esc(r.delete_reason)+'</td></tr>':'')+
       (!sharedNote&&r.note?'<tr><td colspan="5" class="slip-note">'+esc(r.note)+'</td></tr>':'')).join('')+
       '</tbody></table></div><div class="signatures"><span>Người nhận</span><span>Thủ kho</span></div>';
@@ -419,7 +510,9 @@ function inventoryOperations(){
       if(!reason)return;
     }else if(!confirm('Xác nhận tất cả các dòng chờ trong phiếu '+current.number+'?'))return;
     try{
-      const result=await send('/api/requests/confirm-cart',{cart:current.cart,pending:pendingRows(current),reason});
+      const [first]=pendingRows(current);
+      const result=current.cart?await send('/api/requests/confirm-cart',{cart:current.cart,pending:pendingRows(current),reason}):
+        {count:1,...await send('/api/requests',{action:'confirm',id:first[0],revision:first[1],reason})};
       if(slip.open&&slipId)await openSlip(slipId,true);
       if(['inbox','requests'].includes(tabId))refreshRequests(tabId);
       flash('Đã xác nhận '+result.count+' dòng · '+current.number);
@@ -445,8 +538,8 @@ function inventoryOperations(){
     tabChanged();cart=null;sending=false;connected=null;
     clearTimeout(heartbeat);controller?.abort();controller=null;
     lastSync='';syncWarned=false;hintInput=null;hintRows=[];sheet=[];toast.hidden=true;
-    for(const id of ['cart-lines','online-list','stock-hints','slip-content','excel-preview','cart-error','sync-summary'])$(id).replaceChildren();
+    for(const id of ['cart-lines','online-list','stock-hints','slip-content','excel-preview','cart-error','copy-lines','copy-note','copy-summary','copy-error','sync-summary'])$(id).replaceChildren();
     $('cart-note').value=$('cart-due').value='';$('excel-column').replaceChildren();
   }
-  return {start,stop,tabChanged,notify,stock,enabled,add,hideQuick,hidePhoto,slipButton,updateSlip};
+  return {start,stop,tabChanged,notify,stock,enabled,add,hideQuick,hidePhoto,slipButton,updateSlip,openSlip,copySlip,openCopy,linesOf,flash};
 }

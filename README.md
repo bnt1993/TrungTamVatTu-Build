@@ -7,6 +7,13 @@
 - **Một bộ chuẩn cho mọi trang:** 6 cỡ chữ, 3 độ đậm, nút cao 40 px, nút trong bảng cao 32 px, trên điện thoại cao 48 px.
 - **Trang Yêu cầu** có bộ lọc trong một hàng, nút Xóa lọc và cột Thao tác luôn nằm trong tầm nhìn.
 - Nút chuyển trang và nút Xóa lọc dùng chung một kiểu và một vị trí trên các trang.
+- Ở trang **Yêu cầu** và **Lịch sử yêu cầu**, nhấp chuột phải vào một dòng rồi chọn **Tạo yêu cầu mới từ phiếu này**. Phiếu mới giữ nguyên mã SAP, Bin, loại và ghi chú, chỉ sửa được số lượng. Phiếu mượn giữ nguyên số ngày mượn, tính từ hôm nay. Với phiếu gửi từ giỏ, chọn **Tạo lại cả phiếu G…** để tạo lại mọi dòng; nhập 0 để bỏ một dòng. Menu còn có xem và in phiếu, sao chép mã SAP, lịch sử sử dụng và các thao tác mà dòng đó cho phép.
+- **Thông báo** (hình chuông) cho người yêu cầu biết khi kho duyệt, cấp một phần, sửa, hủy, xóa kèm lý do hoặc nhận lại vật tư. Vật tư mượn được nhắc từ một ngày trước hạn đến khi trả. Thủ kho và quản trị thấy số phiếu mượn quá hạn trên menu **Yêu cầu**.
+- **Cấp một phần**: khi xác nhận, thủ kho nhập số lượng cấp nhỏ hơn số yêu cầu. Dòng đã duyệt ghi số xin ban đầu, phần thiếu thành dòng chờ trên cùng phiếu.
+- **Quét QR**: máy quét USB (chế độ bàn phím, kết thúc bằng Enter hoặc Tab) mở ngay phiếu tương ứng ở bất kỳ trang nào. Thủ kho xác nhận được cả phiếu lẻ trong cửa sổ phiếu.
+- **Phiếu mẫu**: lưu từ giỏ hoặc từ một phiếu cũ, tối đa 50 mẫu cho mỗi tài khoản. Dùng mẫu chỉ sửa số lượng.
+- **Yêu thích** và **Báo khi có hàng lại**: có trong menu chuột phải và khung chi tiết ở trang Tồn kho. Nút **Yêu thích** lọc các mã đã đánh dấu.
+- **Báo cáo** theo tuần hoặc tháng cho quản trị và thủ kho: vật tư đã nhận, vật tư đã mượn (theo ngày kho duyệt) và người mượn trả trễ. Xuất được Excel.
 
 ## Thay đổi trong V4.0.0
 

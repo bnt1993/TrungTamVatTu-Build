@@ -108,3 +108,12 @@ CREATE TABLE IF NOT EXISTS cart_receipts(
 CREATE TABLE IF NOT EXISTS session_presence(
     token TEXT PRIMARY KEY REFERENCES sessions(token) ON DELETE CASCADE, seen INTEGER NOT NULL
 );
+
+-- LX02 workbooks found in the chosen folder.
+CREATE TABLE IF NOT EXISTS auto_imports(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, file TEXT NOT NULL, digest TEXT NOT NULL UNIQUE,
+    state TEXT NOT NULL CHECK(state IN ('pending','done','failed','rejected')),
+    detail TEXT NOT NULL DEFAULT '', stats TEXT NOT NULL DEFAULT '{}',
+    revision INTEGER NOT NULL, at TEXT NOT NULL, handled_by TEXT,
+    modified INTEGER NOT NULL, import_id INTEGER
+);

@@ -1,7 +1,7 @@
 use crate::{common::*,excel::*,data};
 use rusqlite::Connection;
 use serde_json::{json,Value};
-use std::collections::{HashMap,HashSet};
+use std::{collections::{HashMap,HashSet},sync::{LazyLock,Mutex}};
 fn machine_access(scope:&str,outer:&str)->(String,Vec<Value>){if scope.is_empty(){return("1=1".into(),vec![])}let(s,a)=scope_sql(scope,"s");(format!("NOT EXISTS (SELECT 1 FROM stock s WHERE s.material={outer}.material AND NOT COALESCE({s},0))"),a)}
 // One cell per line for text, preserving spaces, commas and literal wildcards.
 fn stock_terms(raw:&str,label:&str,limit:usize)->Result<Option<Value>>{
@@ -95,13 +95,33 @@ fn machine_index(db:&Connection,stock:&[Value],scope:&str)->Result<HashMap<Strin
 fn stock_levels(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
     let mut others=qv.clone();others.remove("reorder");
     let (w,a)=stock_filter(&others,scope)?;
-    one(db,&format!("SELECT COUNT(*) \"all\",\
+    let sql=format!("SELECT COUNT(*) \"all\",\
         COUNT(CASE WHEN stock.qty=0 THEN 1 END) zero,\
         COUNT(CASE WHEN stock.qty<>0 AND p.reorder_point IS NULL THEN 1 END) unset,\
         COUNT(CASE WHEN stock.qty<>0 AND stock.qty>p.reorder_point THEN 1 END) above,\
         COUNT(CASE WHEN stock.qty<>0 AND stock.qty=p.reorder_point THEN 1 END) equal,\
         COUNT(CASE WHEN stock.qty<>0 AND stock.qty<p.reorder_point THEN 1 END) below \
-        FROM stock {PLANNING_JOIN} {w}"),&a)
+        FROM stock {PLANNING_JOIN} {w}");
+    cached_counts(db,&sql,&a)
+}
+// Counting every row is the slowest part of opening the stock table, so keep
+// each result until the next import. Every write to stock, material_planning or
+// repair_usage records one in the same transaction; a new write path must too.
+static COUNTS:LazyLock<Mutex<HashMap<String,Value>>>=LazyLock::new(Default::default);
+const LAST_WRITE:&str="SELECT \
+    (SELECT id||' '||at FROM imports ORDER BY id DESC LIMIT 1) AS stock, \
+    (SELECT id||' '||at FROM usage_imports ORDER BY id DESC LIMIT 1) AS other";
+fn cached_counts(db:&Connection,sql:&str,a:&[Value])->Result<Value>{
+    let path=db.path().unwrap_or("");
+    if path.is_empty(){return one(db,sql,a)}
+    let written=one(db,LAST_WRITE,&[])?;
+    let key=format!("{path}\0{written}\0{sql}\0{}",json!(a));
+    if let Some(found)=COUNTS.lock().unwrap_or_else(|e|e.into_inner()).get(&key){return Ok(found.clone())}
+    let counts=one(db,sql,a)?;
+    let mut cache=COUNTS.lock().unwrap_or_else(|e|e.into_inner());
+    if cache.len()>=256{cache.clear()}
+    cache.insert(key,counts.clone());
+    Ok(counts)
 }
 pub fn stock(db:&Connection,qv:&Q,scope:&str,prices:bool)->Result<Value>{
     let(price,join)=price_columns(prices);

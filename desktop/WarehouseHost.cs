@@ -183,6 +183,7 @@ internal sealed partial class InventoryWindow
                     var addresses = WarehouseLan.LocalAddresses();
                     string links = addresses.Length == 0 ? "Chưa có IPv4 LAN riêng." :
                         string.Join("\r\n", addresses.Select(ip => $"http://{ip}:{WarehouseLan.TransportPort}/health"));
+                    if (lan?.NameAddress is { } named) links += "\r\n" + named + "/health";
                     using var json = System.Text.Json.JsonDocument.Parse(
                         await client.GetStringAsync(new Uri(new Uri(LocalServer.Address), "/desktop/lan-status")));
                     long Read(string key) => json.RootElement.GetProperty(key).GetInt64();
@@ -194,7 +195,7 @@ internal sealed partial class InventoryWindow
                         : tcp == 0 && web == 0
                         ? "Nếu thời gian vẫn trống sau khi thử, nhờ IT kiểm tra TCP 3000 tới TrungTamVatTu.Server.exe và đường mạng giữa hai máy."
                         : web == 0 || tcp > web + 5000
-                        ? "Đã nhận TCP. Kiểm tra đúng http://, IP, cổng 3000 và cấu hình proxy."
+                        ? "Đã nhận TCP. Kiểm tra đúng http://, IP hoặc tên máy, cổng 3000 và cấu hình proxy."
                         : "Đã nhận yêu cầu web hợp lệ. Đối chiếu thời gian với lần thử của bạn.";
                     message = links + "\r\n\r\nTừ thiết bị khác kể từ khi mở kho\r\n" +
                         $"TCP 3000 · {When(tcp)}\r\nWeb hợp lệ · {When(web)}\r\nIP bị từ chối · {When(denied)}\r\n\r\n{hint}";
@@ -221,9 +222,8 @@ internal sealed partial class InventoryWindow
             LanInfo, "Địa chỉ cho máy trạm"));
         if (lan != null && server.WebPort > 0)
         {
-            menu.Items.Add("Sao chép địa chỉ web", null, (_, _) =>
+            void CopyAddress(string address)
             {
-                string address = lan.BrowserAddress;
                 if (!address.StartsWith("http://", StringComparison.Ordinal)) { MessageBox.Show(LanInfo); return; }
                 try
                 {
@@ -231,7 +231,10 @@ internal sealed partial class InventoryWindow
                     HostNotice("Đã sao chép " + address, ToolTipIcon.Info);
                 }
                 catch (System.Runtime.InteropServices.ExternalException) { MessageBox.Show(LanInfo); }
-            });
+            }
+            menu.Items.Add("Sao chép địa chỉ web", null, (_, _) => CopyAddress(lan.BrowserAddress));
+            if (lan.NameAddress is { } named)
+                menu.Items.Add("Sao chép địa chỉ theo tên máy", null, (_, _) => CopyAddress(named));
         }
         menu.Items.Add("Sao lưu ngay", null, async (_, _) => await RunBackup(true));
         menu.Items.Add("Lịch và bản sao…", null, (_, _) => { RestoreWindow(); ManageBackups(); });

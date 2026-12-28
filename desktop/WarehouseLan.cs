@@ -100,6 +100,25 @@ internal sealed class WarehouseLan : IDisposable
         }
         catch (NetworkInformationException) { return Array.Empty<string>(); }
     }
+    // The server accepts these names besides its address, so a browser link
+    // keeps working after DHCP changes. Ask Windows, never the network.
+    internal static string[] HostNames()
+    {
+        var names = new List<string>();
+        try
+        {
+            var computer = IPGlobalProperties.GetIPGlobalProperties();
+            names.Add(computer.HostName);
+            if (computer.DomainName.Length > 0) names.Add(computer.HostName + "." + computer.DomainName);
+        }
+        catch (NetworkInformationException) { }
+        names.Add(Environment.MachineName);
+        return names.Where(n => n.Length is > 0 and <= 253 && n.Any(char.IsAsciiLetter) &&
+                n.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
+            .Select(n => n.ToLowerInvariant()).Distinct().ToArray();
+    }
+    public string? NameAddress => server is { WebPort: > 0 } && HostNames().FirstOrDefault() is { } name
+        ? $"http://{name}:{TransportPort}" : null;
     public string Endpoints => LocalAddresses() is { Length: > 0 } ips
         ? string.Join(", ", ips.Select(ip => $"{ip}:{TransportPort}")) : "Chưa có IPv4 LAN riêng";
     string[] BrowserUrls => server is { WebPort: > 0 }
@@ -111,7 +130,8 @@ internal sealed class WarehouseLan : IDisposable
     public string Description => $"{Environment.MachineName} · Mã {Code(Pin)}\n\n" +
         (server is { WebPort: > 0 }
             ? (BrowserUrls is { Length: > 0 } urls
-                ? "Trình duyệt · HTTP nội bộ\n" + string.Join("\n", urls)
+                ? "Trình duyệt · HTTP nội bộ\n" + string.Join("\n", urls) +
+                  (NameAddress is { } named ? "\n\nTheo tên máy, không đổi khi IP đổi\n" + named : "")
                 : "Chưa có địa chỉ IPv4 nội bộ. Kiểm tra Wi-Fi hoặc cáp mạng.")
             : "Trình duyệt đang tắt. Vào Đổi kết nối → Máy chính → Cho phép truy cập bằng trình duyệt.") +
         "\n\nMáy trạm EXE · chỉ cần nhập IP\n" + Endpoints +
@@ -514,11 +534,12 @@ internal sealed class WarehouseLan : IDisposable
         using var rejected = await browser.SendAsync(spoof);
         if (rejected.StatusCode != HttpStatusCode.Forbidden) throw new IOException("Unexpected Host accepted");
 
-        async Task ExpectPost(string path, string json, string? source, HttpStatusCode status)
+        async Task ExpectPost(string path, string json, string? source, HttpStatusCode status, string? name = null)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, path) {
                 Content = new StringContent(json, Encoding.UTF8, "application/json")
             };
+            if (name != null) request.Headers.Host = name + ":3000";
             request.Headers.Add("X-LX02-Request", "1");
             if (source != null) request.Headers.Add("Origin", source);
             using var result = await browser.SendAsync(request);
@@ -526,6 +547,11 @@ internal sealed class WarehouseLan : IDisposable
         }
         await ExpectPost("/api/logout", "{}", "http://127.0.0.1:3001", HttpStatusCode.Forbidden);
         await ExpectPost("/api/logout", "{}", null, HttpStatusCode.Forbidden);
+        // The computer name works like the address, and only with its own origin.
+        string named = HostNames().First();
+        await ExpectPost("/api/logout", "{}", $"http://{named}:3000", HttpStatusCode.OK, named);
+        await ExpectPost("/api/logout", "{}", origin, HttpStatusCode.Forbidden, named);
+        await ExpectPost("/api/logout", "{}", $"http://{named}.invalid:3000", HttpStatusCode.Forbidden, named + ".invalid");
         // The smoke process owns a fresh disposable database. Never log the secret.
         var temp = System.Text.RegularExpressions.Regex.Match(welcome ?? "", @"\b[0-9a-f]{24}\b");
         if (!temp.Success) throw new IOException("Missing disposable login");

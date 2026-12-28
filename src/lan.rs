@@ -14,7 +14,7 @@ use std::{
     io,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     pin::Pin,
-    sync::{atomic::{AtomicI64, Ordering}, Arc, Mutex},
+    sync::{atomic::{AtomicI64, Ordering}, Arc, LazyLock, Mutex},
     task::{Context, Poll},
     time::Duration,
 };
@@ -259,8 +259,26 @@ impl Connected<IncomingStream<'_, BrowserListener>> for BrowserPeer {
     }
 }
 
+// This computer's own names, given by the desktop at startup. They stay valid
+// when DHCP changes the address.
+static NAMES: LazyLock<Vec<String>> = LazyLock::new(|| parse_names(&std::env::var("BNT_LAN_NAMES").unwrap_or_default()));
+
+fn parse_names(list: &str) -> Vec<String> {
+    list.split(',').map(str::trim)
+        .filter(|name| name.len() <= 253 && name.bytes().any(|c| c.is_ascii_alphabetic())
+            && name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.')))
+        .map(str::to_ascii_lowercase).collect()
+}
+
+// Accept the exact address or an exact own name. Any other name may be a
+// foreign site that points at this computer (DNS rebinding).
+fn own_host(host: &str, local: SocketAddr, names: &[String]) -> bool {
+    host == local.to_string() || host.rsplit_once(':').is_some_and(|(name, port)|
+        port == local.port().to_string() && names.iter().any(|own| own.eq_ignore_ascii_case(name)))
+}
+
 // Validate the actual destination of this TCP connection, even if DHCP changed
-// the address after startup. Do not trust DNS names or proxy-supplied headers.
+// the address after startup. Do not trust proxy-supplied headers.
 pub async fn guard(
     ConnectInfo(peer): ConnectInfo<BrowserPeer>,
     mut req: Request,
@@ -269,12 +287,12 @@ pub async fn guard(
     let Some(local) = peer.local else { return StatusCode::FORBIDDEN.into_response() };
     let headers = req.headers();
     let host = crate::headerstr(headers, "host");
-    if headers.get_all("host").iter().count() != 1 || host != local.to_string() {
-        return (StatusCode::FORBIDDEN, "Địa chỉ không khớp với IP Máy chính.").into_response();
+    if headers.get_all("host").iter().count() != 1 || !own_host(host, local, &NAMES) {
+        return (StatusCode::FORBIDDEN, "Địa chỉ không khớp với IP hoặc tên Máy chính.").into_response();
     }
     let write = !matches!(req.method().as_str(), "GET" | "HEAD" | "OPTIONS");
     if (write || headers.contains_key("origin")) &&
-        (headers.get_all("origin").iter().count() != 1 || crate::headerstr(headers, "origin") != format!("http://{host}")) {
+        (headers.get_all("origin").iter().count() != 1 || !crate::headerstr(headers, "origin").eq_ignore_ascii_case(&format!("http://{host}"))) {
         return (StatusCode::FORBIDDEN, "Nguồn yêu cầu không khớp với Máy chính.").into_response();
     }
     if local.ip() != peer.remote.ip() {
@@ -301,6 +319,19 @@ mod tests {
         assert!(Slot::take(&counts, ip("10.1.2.3")).is_some());
         drop(open);
         assert!(counts.lock().unwrap().is_empty());
+    }
+    #[test]
+    fn only_the_address_and_own_names() {
+        let names = parse_names("KHO-LX02, kho-lx02.congty.local,,10.1.2.3,bad name,a/b,kho:80");
+        assert_eq!(names, ["kho-lx02", "kho-lx02.congty.local"]);
+        let local = "10.1.2.3:3000".parse().unwrap();
+        for host in ["10.1.2.3:3000", "kho-lx02:3000", "KHO-LX02:3000", "kho-lx02.congty.local:3000"] {
+            assert!(own_host(host, local, &names), "{host}");
+        }
+        for host in ["10.1.2.4:3000", "kho-lx02", "kho-lx02:80", "kho-lx02:03000", "kho-lx02.evil.example:3000", "kho:3000", ":3000", ""] {
+            assert!(!own_host(host, local, &names), "{host}");
+        }
+        assert!(!own_host("kho-lx02:3000", local, &parse_names("")));
     }
     #[test]
     fn private_lan_only() {

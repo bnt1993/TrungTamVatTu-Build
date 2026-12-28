@@ -46,6 +46,8 @@ Khi bật chia sẻ web, TrungTamVatTu.Server.exe nhận trực tiếp TCP 3000.
 
 Trên **Máy chính**, chọn **Đổi kết nối**, để trống địa chỉ HTTPS, bật **Cho phép truy cập bằng trình duyệt (HTTP nội bộ)** rồi xác nhận và mở lại ứng dụng. Vào khay hệ thống → **Sao chép địa chỉ web**. Dán toàn bộ đường dẫn vào Edge hoặc Chrome trên máy người dùng. Ví dụ với IP 192.168.1.20, mở http://192.168.1.20:3000.
 
+Nếu IP Máy chính hay thay đổi, chọn **Sao chép địa chỉ theo tên máy** ở khay hệ thống, ví dụ http://kho-lx02:3000. Đường dẫn này giữ nguyên khi IP đổi, nhưng mạng công ty phải phân giải được tên máy. Máy chủ chỉ nhận đúng IP hoặc đúng tên của Máy chính. Đổi tên máy thì cần mở lại ứng dụng.
+
 HTTP mặc định tắt vì mật khẩu, phiên đăng nhập và dữ liệu đi qua mạng không được mã hóa. Chỉ bật trong mạng nội bộ tin cậy được công ty cho phép. Khi cần mã hóa, dùng EXE hoặc proxy HTTPS. Hai cách truy cập dùng chung dữ liệu và quyền tài khoản.
 
 ## Máy trạm EXE chỉ cần nhập IP

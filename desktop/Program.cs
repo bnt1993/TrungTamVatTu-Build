@@ -86,7 +86,7 @@ internal sealed class LocalServer : IDisposable
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = profileRoot,
             RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8, RedirectStandardInput = true
         };
-        foreach (string key in new[] { "HOST", "PORT", "TRUST_PROXY", "COOKIE_SECURE", "WEB_PUSH_KEY_FILE" })
+        foreach (string key in new[] { "HOST", "PORT", "TRUST_PROXY", "COOKIE_SECURE", "WEB_PUSH_KEY_FILE", "BNT_LAN_NAMES" })
             start.Environment.Remove(key);
         if (secureOrigin != null)
         {
@@ -116,6 +116,7 @@ internal sealed class LocalServer : IDisposable
             TlsReceiver.Start();
             int port = ((System.Net.IPEndPoint)TlsReceiver.LocalEndpoint).Port;
             start.Arguments += " --lan-browser " + port;
+            start.Environment["BNT_LAN_NAMES"] = string.Join(',', WarehouseLan.HostNames());
         }
         start.Environment["DB_FILE"] = Path.Combine(home, "data.db");
         process = Process.Start(start) ?? throw new IOException("Không chạy được máy chủ cục bộ.");

@@ -643,6 +643,10 @@ th{font-weight:600;color:var(--muted)}
 .table-scroll thead th{background:var(--surface2)}
 .pill,.machine-code,.age-tag{padding:3px 8px;border-radius:6px;font-weight:600}
 .usage-filter{align-items:end}
+.usage-item{display:flex;flex-wrap:wrap;gap:12px 40px;margin:0 0 12px;padding:14px 16px}
+.usage-item>div{min-width:0}
+.usage-item dt{font-size:14px;font-weight:600;color:var(--muted)}
+.usage-item dd{margin:4px 0 0;font-size:18px;font-weight:700;line-height:1.35;overflow-wrap:anywhere}
 #history-access:not([hidden]){margin:0;gap:8px;flex-wrap:nowrap;white-space:nowrap}
 input,select,textarea{border-color:var(--field)}
 .button,button{border-color:var(--line-strong);font-weight:600}
@@ -714,9 +718,6 @@ input,select,textarea{border-color:var(--field)}
 #account-controls #out{color:var(--danger)}
 .account-summary{display:flex;align-items:center;gap:11px;padding:8px 8px 12px;margin-bottom:5px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #who-sub{display:block;font-size:12px;color:var(--muted)}
-.theme-switch{margin-left:auto;display:flex;width:36px;height:20px;padding:3px;border-radius:20px;background:var(--field)}
-.theme-switch::before{content:"";width:14px;height:14px;border-radius:50%;background:#fff}
-[aria-checked=true] .theme-switch{background:var(--accent);justify-content:flex-end}
 #cart-open{min-height:var(--h);gap:5px;padding:0 14px;border:0;border-radius:8px;background:var(--amber);color:var(--on-amber);font-weight:700}
 #cart-open:hover{background:#ffa53d;color:var(--on-amber)}
 #cart-open .ui-icon{display:none}

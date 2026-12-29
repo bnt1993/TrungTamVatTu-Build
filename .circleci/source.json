@@ -1,5 +1,5 @@
 {
-  "revision": "4.1.0-5a58758cf1df1f60",
+  "revision": "4.1.0-d34ff21ba0eec07b",
   "files": {
     ".circleci/build.ps1": "176ad4cd73277d8d7b78ebdd0608c081add264c97c124b8639535dca8127b36a",
     ".circleci/config.yml": "0f2d562c54b48b3d47c4b70db249a08f21dd9e98113d8cefc8416645a69b4d17",
@@ -7,7 +7,7 @@
     ".gitignore": "645b56f916d88cb90fa762f6556a0761cfe9dcd0a67d3c64cbf1a606e0cd018f",
     "Cargo.lock": "ce21209b3816205f03f9f2497ed4d0e3701519d865bf86da1d7f8a1837b0011b",
     "Cargo.toml": "0f33a22a99a972a389ba691e2b80472d30d2040ea80b838fe10e7fc4a5a5674d",
-    "README.md": "99cee937db42731ee5f8c9e911cdae81acc158592f2b92af529662c69f30683e",
+    "README.md": "c6a3dbc33c9637873070da92a7feb3f6a597000af5c84ee83a885abe449503f7",
     "RECOVERY-377.md": "e6c79e2ed577caee595cd5263ab755b58cc8b1c9223e5ebfd5bb9478039c7fad",
     "build.rs": "ee72217ec59ceb6401272e8cc8542b2aa67d7944e21d6257cd48ae9ce7860b1e",
     "desktop/Maintenance.cs": "d92578f79cf85f4fc84ec1354595b8d4acc20710d410c53c9a323a9aa911599f",
@@ -33,19 +33,19 @@
     "public/app-192.png": "64a004df0373fa47733c29af09c7cb29592a9b5de5a9ca8e116883e2852ae429",
     "public/app-512.png": "1b66797e80fa3950f07405de8a58040588e9c19ea699902f10b9bae020e85759",
     "public/app.ico": "b8f8f6b0467ac7011ae5cfdd73ecd87303036ebe3260e9a2eec11ce2e0574ae2",
-    "public/app.js": "e2116a9b6f1e5029d2771b59dccc851dbaff348a68f6321d98c93bbcfcca0659",
+    "public/app.js": "883b4ee8c0aa70e913ee748e5e83c418f1ce59fe525357a3969643a34e725267",
     "public/extras.js": "e5e54aaa336abd131112e97e8ac170d9421eb0a352c41d5ed18931d7f081a77c",
     "public/fonts/OFL.txt": "15d2560e5ce5033ce913d324b8dee1c4fe6d5bcb60a006207d7fd61266a5496e",
     "public/fonts/be-vietnam-pro-400.woff": "f1cdc2146aaa077861b60284e35e797a05e0306f533e0152fb0980c39d241919",
     "public/fonts/be-vietnam-pro-600.woff": "86eeb635f32755d67cec371d334aae66b32a9d1dc1260e34f4f46566d9fa6ba6",
     "public/fonts/be-vietnam-pro-700.woff": "041ab50f8aac75f153119e5a85ab5d586e8c9eb781387a81d0b999e63a1ffd51",
-    "public/index.html": "4ad55e3bd8dd2c8730899d56bf9560e7a59ad7ada95fa08af9dcaf64bd3d05e7",
+    "public/index.html": "e2bf7e400b1063179995007cd4288028b22ae0819209ffb26cf1820f59b093ff",
     "public/login-3d.js": "6f2a2934e2620c75de35ecf2b61aef0820df6aa3cd461689cbff6d35a4a54476",
     "public/login-warehouse.webp": "af4842aebee3e6d2488c2ab679562b5a9e67026f219b41255c6f9e05eac75529",
     "public/manifest.webmanifest": "1086a87f66320ff1990b5ceec3c2c1a67c863b7449d132b075dd2915b28a8d79",
     "public/operations.js": "1664692238982404fbec1a9c836500240cb456a7787ef138a393d1b496f42b14",
     "public/push-sw.js": "ad8a868b487d6a1ef94bdcab5c7939c493cf56e2a8113af394fbd5cc42e75192",
-    "public/styles.css": "dc2170882ff9529ca88bcde399ad3157002b8d1e557cdc5dc1cc4a7a17c6ad34",
+    "public/styles.css": "32c9d9f7e35f6a5bf020e933c841b68c8081d0d59c28a282bba4ff60e1585cff",
     "src/accounts.rs": "60a97fd42ee29bc5375756ef655a1b86f24be5db783e00bd52e69b57a905f9b9",
     "src/admin_log.rs": "e16a75eea37c42facd44ad9ab0c26036040cb49193dff0da57556babdac290ec",
     "src/auto_import.rs": "d2cc82675dc4d5d3067a55a1cab57b2a6ce4319a2ebcd18af49a93d24c5f5931",
@@ -59,12 +59,12 @@
     "src/photos.rs": "2f2e395ada6df88e644d6b1f398cdc39d06650c44d6a7523d894117534b912e2",
     "src/planning.rs": "598585bc7c738b95657ac349de0386e4371a6c6fe69bf4d907b134c5fed4b3ee",
     "src/push.rs": "8cf9fed721b186206e367b0b9b16cf6964902ddb156209270ba077fa69f91e6c",
-    "src/query.rs": "a3e69046fc7bf6e2c6685f5064b87cb8686a47465a52435409b380c180b631f4",
+    "src/query.rs": "2b1b61e0398980b39a9fc6a288781d0ffec3febedc33d0a0e9408cf1c20c8d10",
     "src/recovery.rs": "6fd3c1237a2083f65c4f5a39ad00002a62402fce2bcd3d4c8eb7fd32e84178ed",
     "src/recovery/approval.rs": "83aea90f3938cfafa598e1e1b32bf7a76dc591be045b9d2b982d9b3193a5f8b9",
     "src/scan.rs": "fcc84dc097914a4987213cfb12465620f87a3798a27170e9f9a03be69f8b4ad8",
     "src/schema.sql": "226f93de9031a82605609e617a5519b00121754ba3b846a122658fa2f39af9cb",
     "src/xlsx_meta.rs": "44ded2105e676207375fa5420bb9e01fe1fcbe2dbb3d880e6dda2c0b9766db4e",
-    "test/api.test.js": "f1ddb9d9c5b8b3eca6a08c5ab676ead24d9fb5e24fb65f503cace3ed6ccc01ed"
+    "test/api.test.js": "e95ae8e735f3d0d06d0297df4529d81d4eff1211b5674b9c71e8937448fed72a"
   }
 }

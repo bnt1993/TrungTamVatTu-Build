@@ -233,6 +233,19 @@ fn usage_forecast(db:&Connection,mat:&str,scope:&str,today:chrono::NaiveDate)->R
     Ok(json!({"from":start.to_string(),"to":today.to_string(),"units":units}))
 }
 
+// Name on the usage page card: current stock first, then the newest SAP movement.
+// Both lookups stay inside the caller's scope.
+fn material_name(db:&Connection,mat:&str,scope:&str)->Result<String>{
+    let (stock,scope_args)=scope_sql(scope,"s");
+    let mut args=vec![json!(mat)];
+    args.extend(scope_args);
+    let found=one(db,&format!("SELECT TRIM(s.descr) descr FROM stock s WHERE s.material=? AND {stock} AND TRIM(COALESCE(s.descr,''))<>'' ORDER BY s.qty>0 DESC,s.rowid LIMIT 1"),&args)?;
+    if !found.is_null(){return Ok(text(&found,"descr"))}
+    let (history,args)=history_filter(scope,mat,&Q::new(),false)?;
+    let found=one(db,&format!("SELECT TRIM(h.descr) descr FROM usage_history h {history} AND TRIM(h.descr)<>'' ORDER BY h.posting DESC,h.doc DESC,h.item LIMIT 1"),&args)?;
+    Ok(if found.is_null(){String::new()}else{text(&found,"descr")})
+}
+
 pub fn usage(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
     let mat=q(qv,"material").trim();allowed(db,mat,scope)?;
     let(w,a)=history_filter(scope,mat,qv,false)?;let(w2,a2)=history_filter(scope,mat,qv,true)?;
@@ -246,12 +259,29 @@ pub fn usage(db:&Connection,qv:&Q,scope:&str)->Result<Value>{
     b.extend([json!(size),json!((n(&rp,"page")-1)*size)]);let repairs=rows(db,&format!("SELECT {} FROM repair_usage r {w} ORDER BY r.closed DESC,r.equipment,r.repair LIMIT ? OFFSET ?",MACHINES[1..].iter().map(|s|format!("r.{s}")).collect::<Vec<_>>().join(",")),&b)?;
     let today=(chrono::Utc::now()+chrono::Duration::hours(7)).date_naive();
     let forecast=usage_forecast(db,mat,scope,today)?;
-    Ok(json!({"material":mat,"forecast":forecast,"counts":counts,"groups":groups,"history":history,"historyPage":pg,"repairs":repairs,"repairPage":rp,"machineCount":stat["machines"],"scopeRestricted":!scope.is_empty()}))
+    Ok(json!({"material":mat,"name":material_name(db,mat,scope)?,"forecast":forecast,"counts":counts,"groups":groups,"history":history,"historyPage":pg,"repairs":repairs,"repairPage":rp,"machineCount":stat["machines"],"scopeRestricted":!scope.is_empty()}))
 }
 pub fn history_export(db:&Connection,qv:&Q,scope:&str)->Result<Vec<Vec<Value>>>{
     let mat=q(qv,"material").trim();allowed(db,mat,scope)?;let(w,a)=history_filter(scope,mat,qv,true)?;
     if count(db,&format!("SELECT COUNT(*) n FROM usage_history h {w}"),&a)?>MAX_ROWS as i64{return Err(Error::new(413,"Tối đa 150.000 dòng mỗi lần xuất Excel."))}
     Ok(rows(db,&format!("SELECT * FROM usage_history h {w} ORDER BY posting DESC,doc DESC,item"),&a)?.iter().map(|r|vec![r["material"].clone(),r["posting"].clone(),json!(match text(r,"movement").as_str(){"101"=>"Nhập","201"=>"Xuất",_=>"Khác"}),r["movement"].clone(),r["qty"].clone(),r["uom"].clone(),r["plant"].clone(),r["sloc"].clone(),r["cost"].clone(),r["doc"].clone(),r["item"].clone(),r["po"].clone(),r["order_no"].clone(),r["text"].clone()]).collect())
+}
+
+#[test]
+fn material_name_prefers_visible_stock_then_newest_movement(){
+    let db=Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("schema.sql")).unwrap();
+    db.execute_batch("INSERT INTO stock(material,plant,sloc,bin,descr,qty,uom) VALUES
+        ('M','P','1','A1',NULL,1,'EA'),('M','P','1','A2',' Bearing ',0,'EA'),('M','P','2','B1','Hidden name',9,'EA'),
+        ('N','P','1','A1','',1,'EA');").unwrap();
+    for (id,material,day,descr) in [("1","N","2024-01-01","Old name"),("2","N","2024-02-01","New name"),("3","N","2024-03-01","")]{
+        db.execute("INSERT INTO usage_history VALUES(?,?,'P','1','doc','1','2024',?,'201',?,1,'EA','','','','')",
+            rusqlite::params![id,material,day,descr]).unwrap();
+    }
+    assert_eq!(material_name(&db,"M","A").unwrap(),"Bearing");
+    assert_eq!(material_name(&db,"M","").unwrap(),"Hidden name");
+    assert_eq!(material_name(&db,"N","A").unwrap(),"New name");
+    assert_eq!(material_name(&db,"X","").unwrap(),"");
 }
 
 #[test]

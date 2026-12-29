@@ -307,6 +307,8 @@ test('Luồng HTTP thật: database cũ, tài khoản, nhập/xuất, phân quy�
     assert.deepEqual(full.counts,{in:1,out:2,other:1});assert.equal(full.machineCount,2);
     assert.equal(full.groups.find(x=>x.kind==='out').qty,16);
     assert.equal(full.repairs[1].equipment,'00010001');
+    assert.equal(full.material,'000123');assert.ok(full.name);
+    assert.equal(full.name,db.prepare("SELECT descr FROM stock WHERE material='000123'").get().descr);
     const range=status(await admin.request('/api/usage/material?material=000123&from=2026-11-03&movement=201'),200);
     {assert.ok(full.forecast.units.length);assert.deepEqual(range.forecast,full.forecast);}
     assert.equal(range.historyPage.total,2);assert.equal(range.counts.in,0);assert.equal(range.machineCount,2);

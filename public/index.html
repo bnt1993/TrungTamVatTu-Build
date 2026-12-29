@@ -133,7 +133,7 @@
           <span class="header-avatar" id="account-avatar" aria-hidden="true"></span>
           <div><strong id="account-name"></strong><small id="who-sub"></small></div>
         </div>
-        <button id="account-theme" type="button" role="switch" aria-checked="false"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 14A9.1 9.1 0 1 1 10 3 7.3 7.3 0 0 0 20.8 14Z"/></svg>Giao diện tối<span class="theme-switch" aria-hidden="true"></span></button>
+        <button id="account-theme" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 14A9.1 9.1 0 1 1 10 3 7.3 7.3 0 0 0 20.8 14Z"/></svg><span id="theme-label">Giao diện tối</span></button>
         <button id="pw-btn" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10V7A5 5 0 0 1 17 7V10M5 10H19V21H5ZM12 14V17"/></svg>Đổi mật khẩu</button>
         <button id="out" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H4V20H10M10 12H22M17 7 22 12 17 17"/></svg>Đăng xuất</button>
       </div>
@@ -335,6 +335,7 @@
         <button type="submit" class="primary" id="usage-go">Tra cứu</button></div></form><p id="usage-msg" class="message" role="status"></p>
       <p id="usage-scope" class="notice" hidden></p></section>
       <div id="usage-results" hidden>
+        <dl class="surface usage-item"><div><dt>Mã vật tư</dt><dd id="usage-code">—</dd></div><div><dt>Tên vật tư</dt><dd id="usage-name">—</dd></div></dl>
         <div class="kpis usage-kpis">
           <article class="kpi"><span class="kpi-icon green"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg></span><span>Nhập · 101 (dòng)</span><strong id="usage-in">—</strong><small id="usage-in-qty">Số giao dịch</small></article>
           <article class="kpi"><span class="kpi-icon amber"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg></span><span>Xuất · 201 (dòng)</span><strong id="usage-out">—</strong><small id="usage-out-qty">Số giao dịch</small></article>

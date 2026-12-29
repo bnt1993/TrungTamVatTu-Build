@@ -103,7 +103,11 @@ function getTheme(){
 }
 function theme(t){
   document.documentElement.dataset.theme=t;
-  $('account-theme').setAttribute('aria-checked',String(t==='dark'));
+  // The button names the theme that the next press switches to.
+  $('theme-label').textContent=t==='dark'?'Giao diện sáng':'Giao diện tối';
+  $('account-theme').querySelector('path').setAttribute('d',t==='dark'?
+    'M8 12A4 4 0 1 0 16 12A4 4 0 1 0 8 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6.4 6.4M17.6 17.6L19 19M5 19L6.4 17.6M17.6 6.4L19 5':
+    'M20.8 14A9.1 9.1 0 1 1 10 3 7.3 7.3 0 0 0 20.8 14Z');
   document.querySelector('meta[name="theme-color"]').content=t==='dark'?'#0a2620':'#0c3a30';
   try{localStorage.setItem('lx02-theme',t);}catch{}
 }
@@ -1175,6 +1179,7 @@ async function loadUsage(){
     $('usage-scope').hidden=!d.scopeRestricted;
     $('usage-scope').textContent='Hai báo cáo không có bin. Tài khoản giới hạn khu vực chỉ thấy giao dịch khớp nhà máy/kho trong phạm vi hiện tại không bị giao thoa; BM No chỉ hiện khi mã vật tư không có tồn ở bin ngoài quyền. Không thể xác định bin lịch sử từ báo cáo này.';
     for(const [k,v] of [['in',d.counts.in],['out',d.counts.out],['other',d.counts.other],['machines',d.machineCount]])$('usage-'+k).textContent=num(v);
+    $('usage-code').textContent=d.material;$('usage-name').textContent=d.name||'Chưa có tên trong LX02 và History';
     renderForecast(d.forecast);
     $('usage-in-qty').textContent=qtyGroups(d.groups,'in');$('usage-out-qty').textContent=qtyGroups(d.groups,'out');
     $('usage-history-caption').textContent='Mã SAP: '+d.material+' · Số lượng giữ nguyên dấu trong file SAP; tổng Nhập/Xuất dùng trị tuyệt đối, tách theo ĐVT.';
